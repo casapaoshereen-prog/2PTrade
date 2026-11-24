@@ -1,0 +1,17 @@
+# 2PTrade Apache hardening (Laragon web root)
+Options -Indexes
+
+# Never serve hidden files such as .env or .git
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+
+# Never serve source/config/backup artifacts over HTTP
+<FilesMatch "\.(sql|log|lock|md)$">
+    Require all denied
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(config|src|tests|database|vendor|node_modules|logs)(/|$) - [F,L]
+</IfModule>

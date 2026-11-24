@@ -1,0 +1,434 @@
+<?php
+require_once __DIR__ . '/../config/bootstrap.php';
+require_role(['customer']);
+verify_csrf_request();
+
+require_once __DIR__ . '/../config/database.php';
+
+/**
+ * Show a friendly error page with the correct HTTP status code.
+ */
+$showErrorPage = static function (int $statusCode, string $text): void {
+    http_response_code($statusCode);
+    ?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2PTrade - Notice</title>
+    <link rel="stylesheet" href="../css/output.css">
+</head>
+<body class="min-h-screen bg-gray-100 text-gray-900">
+    <main class="mx-auto max-w-xl px-4 py-20 text-center">
+        <h1 class="text-2xl font-bold text-gray-900">
+            <?= $statusCode === 404 ? "Product Not Found" : "Unable to Load Product" ?>
+        </h1>
+
+        <p class="mt-3 text-sm text-gray-600">
+            <?= e($text) ?>
+        </p>
+
+        <a href="home.php"
+           class="mt-6 inline-block rounded-lg bg-green-800 px-5 py-3 font-semibold text-white hover:bg-green-900">
+            Back to Home
+        </a>
+    </main>
+</body>
+</html>
+    <?php
+    exit;
+};
+
+// CHECK PRODUCT ID
+if (
+    !isset($_GET["id"]) ||
+    !is_numeric($_GET["id"]) ||
+    (int) $_GET["id"] <= 0
+) {
+    $showErrorPage(404, "The product ID is invalid.");
+}
+
+$productId = (int) $_GET["id"];
+
+// GET AVAILABLE PRODUCT
+$product = null;
+$dbError = "";
+
+try {
+    $stmt = $pdo->prepare("
+        SELECT *
+        FROM products
+        WHERE id = ?
+        AND status = 'Available'
+    ");
+
+    $stmt->execute([$productId]);
+    $product = $stmt->fetch(PDO::FETCH_ASSOC);
+} catch (Throwable $e) {
+    error_log("Product details lookup error: " . $e->getMessage());
+    $dbError = "Unable to load product details right now. Please try again later.";
+}
+
+if ($dbError !== "") {
+    $showErrorPage(500, $dbError);
+}
+
+if (!$product) {
+    $showErrorPage(404, "This product is not available.");
+}
+
+$message = "";
+$messageType = "";
+
+$customerName = $_SESSION["name"] ?? "Customer";
+
+// BUY NOW
+if (
+    $_SERVER["REQUEST_METHOD"] === "POST" &&
+    isset($_POST["buy_now"])
+) {
+    $quantity = parse_positive_amount($_POST["quantity"] ?? null);
+
+    if ($quantity === null) {
+        $message = "Please enter a valid quantity.";
+        $messageType = "error";
+    } elseif (
+        $quantity > (float) $product["stock"]
+    ) {
+        $message = "Requested quantity is greater than available stock.";
+        $messageType = "error";
+    } else {
+
+        // SAVE ONLY THE SELECTED PRODUCT FOR BUY NOW
+        $_SESSION["cart"] = [
+            $productId => [
+                "product_id" => $product["id"],
+                "name" => $product["name"],
+                "price" => $product["price"],
+                "quantity" => $quantity,
+                "unit" => $product["unit"]
+            ]
+        ];
+
+        // PROCEED TO CHECKOUT
+        header("Location: checkout.php");
+        exit;
+    }
+}
+
+// FORMAT STOCK DISPLAY
+$stock = (float) $product["stock"];
+$stockDisplay = rtrim(
+    rtrim(number_format($stock, 2, ".", ""), "0"),
+    "."
+);
+
+$unit = strtolower(trim($product["unit"]));
+
+if ($unit === "piece" || $unit === "pieces") {
+    $stockUnit = ($stock == 1) ? "piece" : "pieces";
+} else {
+    $stockUnit = $product["unit"];
+}
+?>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Product Details - 2PTrade</title>
+
+        <?= pt_modal_styles('../') ?>
+<link rel="stylesheet" href="../css/output.css">
+    <?php require_once __DIR__ . '/../includes/pwa-head.php'; ?>
+</head>
+
+<body class="min-h-screen bg-gray-100 text-gray-900">
+
+    <!-- HEADER -->
+    <header class="fixed inset-x-0 top-0 z-60 flex h-16 items-center justify-between bg-green-800 px-4 text-white shadow-md sm:px-6">
+
+        <button
+            type="button"
+            id="menuButton"
+            onclick="toggleSidebar()"
+            aria-label="Toggle sidebar"
+            aria-controls="sidebar"
+            aria-expanded="false"
+            title="Open or close sidebar"
+            class="rounded-lg p-2 text-white transition hover:bg-green-700">
+
+            <img src="../uploads/hamburger.png" alt="" class="h-7 w-7 object-contain">
+        </button>
+
+        <span class="absolute left-1/2 -translate-x-1/2 text-xl font-bold sm:text-2xl">
+            2P Trade
+        </span>
+
+        <span class="text-sm font-medium text-white">
+            Customer Panel
+        </span>
+
+    </header>
+
+    <!-- SIDEBAR OVERLAY -->
+    <div
+        id="sidebarOverlay"
+        class="fixed inset-0 z-40 hidden bg-black/50"
+        aria-hidden="true">
+    </div>
+
+    <!-- SIDEBAR -->
+    <aside
+        id="sidebar"
+        class="fixed bottom-0 left-0 top-16 z-50 flex w-64 -translate-x-full flex-col overflow-y-auto bg-green-800 text-white shadow-xl transition-transform duration-300">
+
+        <!-- SIDEBAR LOGO -->
+        <div class="flex flex-col items-center border-b border-green-700 px-4 py-6">
+            <img
+                src="../uploads/logo-2ptrade.jpg"
+                alt="2P Trade Logo"
+                class="h-32 w-32 rounded-2xl bg-white object-contain p-2 shadow-md">
+
+            <h2 class="mt-3 text-xl font-bold">
+                2P Trade
+            </h2>
+        </div>
+
+        <!-- Navigation -->
+        <nav class="flex-1 space-y-2 p-3">
+
+            <a href="home.php"  title="Home"
+                class="flex items-center gap-3 rounded-lg bg-white px-4 py-3 font-medium text-black hover:bg-green-700 ">
+                <img src="../uploads/home.png" alt="" class="h-7 w-7 object-contain">
+                <span>Home</span>
+            </a>
+
+            <a href="chicken.php" title="View Chicken Products"
+               <?= ($product["category"] ?? "") === "Chicken" ? 'aria-current="page"' : '' ?>
+               class="flex items-center gap-3 rounded-lg bg-white px-4 py-3 font-medium text-black hover:bg-green-700 ">
+                <img src="../uploads/chickenside.png" alt="" class="h-7 w-7 object-contain">
+                <span>Chicken</span>
+            </a>
+
+            <a href="pork.php" title="View Pork Products"
+               <?= ($product["category"] ?? "") === "Pork" ? 'aria-current="page"' : '' ?>
+               class="flex items-center gap-3 rounded-lg bg-white px-4 py-3 font-medium text-black hover:bg-green-700">
+                <img src="../uploads/pig.png" alt="" class="h-7 w-7 object-contain">
+                <span>Pork</span>
+            </a>
+
+            <a href="message.php" title="Open Messages"
+               class="flex items-center gap-3 rounded-lg bg-white px-4 py-3 font-medium text-black hover:bg-green-700">
+                <img src="../uploads/message.png" alt="" class="h-7 w-7 object-contain">
+                <span>Messages</span>
+            </a>
+        </nav>
+
+       <!-- Logout and Customer Username -->
+        <div class="border-t border-green-700 p-4">
+
+            <form method="POST" action="../logout.php">
+                <input
+                    type="hidden"
+                    name="csrf_token"
+                    value="<?= htmlspecialchars($_SESSION["csrf_token"], ENT_QUOTES, "UTF-8") ?>">
+
+                <button
+                    type="submit"
+                    title="Log out of your account"
+                    class="flex w-full items-center justify-center gap-2 rounded-lg bg-white px-4 py-3 font-semibold text-black hover:bg-green-700">
+
+                    <img src="../uploads/logout.png" alt="" class="h-7 w-7 object-contain">
+                    Log out
+                </button>
+            </form>
+            <p class="mt-3 text-center text-sm text-green-100"
+                title="Customer username">
+                <?= htmlspecialchars($customerName) ?>
+            </p>
+        </div>
+    </aside>
+
+    <main class="inset-x-0 top-0 px-4 pb-10 pt-24 sm:px-6 lg:px-8">
+
+    <!-- PAGE TITLE -->
+    <div class="mb-6">
+        <a href="<?= $product["category"] === "Chicken" ? "chicken.php" : "pork.php" ?>"
+           class="mb-4 inline-flex items-center gap-2 text-sm font-medium text-green-700 hover:text-green-900">
+            <svg class="h-5 w-5" fill="none" stroke="currentColor"
+                 viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round"
+                      stroke-width="2" d="M15 18l-6-6 6-6"/>
+            </svg>
+            Back to <?= htmlspecialchars($product["category"]) ?> Products
+        </a>
+
+        <h1 class="text-2xl font-bold text-gray-900 sm:text-3xl">
+            Product Details
+        </h1>
+
+        <p class="mt-2 text-sm text-gray-600 sm:text-base">
+            Review the product information and choose your quantity.
+        </p>
+    </div>
+
+    <?= pt_notification_modal('', $message) ?>
+
+    <!-- PRODUCT CARD -->
+    <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+
+        <div class="p-5 sm:p-8">
+
+            <div class="mb-5 flex flex-wrap items-center gap-3">
+                <span class="rounded-full bg-green-100 px-3 py-1 text-sm font-semibold text-green-800">
+                    <?= htmlspecialchars($product["category"]) ?>
+                </span>
+
+                <span class="rounded-full bg-blue-50 px-3 py-1 text-sm font-medium text-blue-700">
+                    Available
+                </span>
+            </div>
+
+            <h2 class="break-all text-2xl font-bold text-gray-900 sm:text-3xl">
+                <?= htmlspecialchars($product["name"]) ?>
+            </h2>
+
+            <div class="mt-5 rounded-lg bg-green-50 p-4 sm:p-5">
+                <p class="text-sm font-medium text-gray-600">
+                    Price
+                </p>
+
+                <p class="mt-1 text-2xl font-bold text-green-800 sm:text-3xl">
+                    ₱<?= number_format((float) $product["price"], 2) ?>
+                    <span class="text-sm font-medium text-gray-600">
+                        / <?= htmlspecialchars($product["unit"]) ?>
+                    </span>
+                </p>
+            </div>
+
+            <!-- DESCRIPTION -->
+            <div class="mt-6">
+                <h3 class="text-base font-semibold text-gray-900">
+                    Description
+                </h3>
+
+                <p class="mt-2 whitespace-pre-wrap break-all text-sm leading-6 text-gray-600">
+                    <?= htmlspecialchars($product["description"] ?? "No description available.") ?>
+                </p>
+            </div>
+
+            <!-- STOCK -->
+            <div class="mt-6 border-t border-gray-200 pt-5">
+                <p class="text-sm font-medium text-gray-600">
+                    Available Stock
+                </p>
+
+                <p class="mt-1 text-lg font-semibold text-gray-900">
+                    <?= htmlspecialchars($stockDisplay) ?>
+                    <?= htmlspecialchars($stockUnit) ?>
+                </p>
+            </div>
+
+            <!-- BUY NOW FORM -->
+            <div class="mt-6 border-t border-gray-200 pt-6">
+                <h3 class="mb-4 text-lg font-semibold text-gray-900">
+                    Choose Quantity
+                </h3>
+
+                <form method="POST" class="space-y-5">
+                    <?= csrf_field() ?>
+                    <div>
+                        <label for="quantity"
+                               class="mb-2 block text-sm font-medium text-gray-700">
+                            Quantity (<?= htmlspecialchars($product["unit"]) ?>)
+                        </label>
+
+                        <input
+                            type="number"
+                            id="quantity"
+                            name="quantity"
+                            min="0.01"
+                            max="<?= htmlspecialchars((string) $product["stock"]) ?>"
+                            step="0.01"
+                            value="1"
+                            required
+                            class="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none transition focus:border-green-600 focus:ring-2 focus:ring-green-100 sm:max-w-xs"
+                        >
+
+                        <p class="mt-2 text-xs text-gray-500">
+                            Maximum available stock:
+                            <?= htmlspecialchars($stockDisplay) ?>
+                            <?= htmlspecialchars($stockUnit) ?>
+                        </p>
+                    </div>
+
+                    <div class="flex flex-col gap-3 sm:flex-row">
+
+                        <button
+                            type="submit"
+                            name="buy_now"
+                            value="1"
+                            class="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-6 py-3 font-semibold text-white transition hover:bg-green-800 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2"
+                        >
+                            <svg class="h-5 w-5" fill="none" stroke="currentColor"
+                                 viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round"
+                                      stroke-width="2"
+                                      d="M3 3h2l2.5 12h10L20 7H6M9 20h.01M17 20h.01"/>
+                            </svg>
+                            Buy Now
+                        </button>
+
+                        <a
+                            href="message.php"
+                            class="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-6 py-3 font-semibold text-gray-700 transition hover:bg-gray-50"
+                        >
+                            <svg class="h-5 w-5" fill="none" stroke="currentColor"
+                                 viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round"
+                                      stroke-width="2"
+                                      d="M21 11.5a8.4 8.4 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.4 8.4 0 01-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.4 8.4 0 013.8-.9h.5a8.5 8.5 0 018 8v.5z"/>
+                            </svg>
+                            Message Owner
+                        </a>
+                    </div>
+                </form>
+            </div>
+
+        </div>
+    </section>
+
+</main>
+
+<!-- SIDEBAR SCRIPT -->
+<script>
+    const sidebar = document.getElementById("sidebar");
+    const sidebarOverlay = document.getElementById("sidebarOverlay");
+
+    function openSidebar() {
+        sidebar.classList.remove("-translate-x-full");
+        sidebarOverlay.classList.remove("hidden");
+        document.body.classList.add("overflow-hidden");
+    }
+
+    function closeSidebar() {
+        sidebar.classList.add("-translate-x-full");
+        sidebarOverlay.classList.add("hidden");
+        document.body.classList.remove("overflow-hidden");
+    }
+
+    document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") {
+            closeSidebar();
+        }
+    });
+</script>
+
+    <?= pt_modal_scripts('../') ?>
+    <?php require_once __DIR__ . '/../includes/pwa-footer.php'; ?>
+</body>
+</html>

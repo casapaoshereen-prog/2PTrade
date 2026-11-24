@@ -1,0 +1,38 @@
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies
+vendor/
+node_modules/
+
+# Logs and temporary files
+*.log
+tmp/
+temp/
+
+# Database backups
+*.sql
+*.sql.zip
+database-backups/
+backups/
+
+# Local test files
+test_connection.php
+phpinfo.php
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Private logs
+logs/*.log
+
+# Private payment proof uploads
+uploads/payment-proofs/*
+!uploads/payment-proofs/.gitkeep
+!uploads/payment-proofs/.htaccess

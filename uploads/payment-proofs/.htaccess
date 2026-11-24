@@ -1,0 +1,7 @@
+# Payment proofs contain customer PII. Allow images to render, but never
+# execute server-side scripts uploaded into this directory.
+Options -Indexes
+
+<FilesMatch "\.(php|phtml|php[0-9]|phar|cgi|pl|py|rb|sh|bat|cmd|exe)$">
+    Require all denied
+</FilesMatch>

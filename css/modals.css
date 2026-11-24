@@ -1,0 +1,132 @@
+/*
+ * 2PTrade modal components.
+ *
+ * Self-contained plain CSS: the modal still works when the Tailwind CDN is
+ * unavailable. Class names are prefixed with `ptm-` so they never collide
+ * with Tailwind utilities generated at runtime.
+ */
+
+.ptm-backdrop {
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 2000 !important;
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background-color: rgba(15, 23, 42, 0.55);
+    overflow-y: auto;
+}
+
+.ptm-backdrop[hidden] {
+    display: none !important;
+}
+
+.ptm-dialog {
+    width: 100%;
+    max-width: 26rem;
+    margin: auto;
+    padding: 1.75rem 1.5rem 1.5rem;
+    border-radius: 1rem;
+    background-color: #ffffff;
+    box-shadow: 0 25px 60px rgba(0, 0, 0, 0.28);
+    text-align: center;
+}
+
+.ptm-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 3rem;
+    height: 3rem;
+    margin: 0 auto 1rem;
+    border-radius: 9999px;
+    font-size: 1.6rem;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.ptm-icon--success {
+    background-color: #dcfce7;
+    color: #15803d;
+}
+
+.ptm-icon--error {
+    background-color: #fee2e2;
+    color: #b91c1c;
+}
+
+.ptm-icon--confirm {
+    background-color: #fef3c7;
+    color: #b45309;
+}
+
+.ptm-title {
+    margin: 0 0 0.5rem;
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: #111827;
+}
+
+.ptm-message {
+    margin: 0 0 1.5rem;
+    font-size: 0.9375rem;
+    line-height: 1.55;
+    color: #4b5563;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.ptm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    justify-content: center;
+}
+
+.ptm-btn {
+    min-width: 7rem;
+    padding: 0.65rem 1.25rem;
+    border-radius: 0.6rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ptm-btn:focus-visible {
+    outline: 3px solid rgba(21, 128, 61, 0.45);
+    outline-offset: 2px;
+}
+
+.ptm-btn--primary {
+    background-color: #15803d;
+    color: #ffffff;
+}
+
+.ptm-btn--primary:hover {
+    background-color: #166534;
+}
+
+.ptm-btn--danger {
+    background-color: #dc2626;
+    color: #ffffff;
+}
+
+.ptm-btn--danger:hover {
+    background-color: #b91c1c;
+}
+
+.ptm-btn--ghost {
+    background-color: #f3f4f6;
+    color: #374151;
+}
+
+.ptm-btn--ghost:hover {
+    background-color: #e5e7eb;
+}
+
+/* No-JS fallback: the inline banner stays visible if modals.js never loads. */
+.ptm-fallback {
+    position: relative;
+}

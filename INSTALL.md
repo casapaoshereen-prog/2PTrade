@@ -1,0 +1,216 @@
+# 2PTrade — Deployment Guide (online + offline)
+
+## 1. Recommended architecture
+
+**Iisang server, iisang database, walang sync.** Ang pinakamagandang setup para gumana nang maayos *parehong online at offline* ay:
+
+```
+Mga phone/PC sa tindahan ──Wi-Fi/LAN──> [Always-on PC: Apache + MySQL + PHP]
+                                              ^
+                                              │ Cloudflare Tunnel (free, HTTPS)
+                                              v
+                                    Remote users sa internet
+```
+
+- **Offline (walang internet):** gumagamit ang mga device sa LAN ng `http://192.168.1.50/2ptrade1/`. Buong system ang gumagana — login, order, upload, reports — dahil ang server ay nasa local network, hindi sa internet.
+- **Online:** ang Cloudflare Tunnel (o Tailscale) ay nagpapakilala ng parehong server sa internet via domain + HTTPS. **Hindi na kailangang mag-sync ng database** dahil iisang MySQL ang ginagamit ng pareho.
+
+Bakit hindi dalawang hiwalay na deployment (cloud + local)? Dahil magkakahiwalay ang orders at stock, at magkakaroon ng conflict. Iwasan ito maliban na lang kung talagang kailangan.
+
+### Gagamitin
+| Kailangan | Tool |
+|---|---|
+| Web server + PHP + MySQL sa main PC | **Laragon** (Windows, madali) o Ubuntu + Apache + MySQL (Linux) |
+| LAN access offline | Wi-Fi router + LAN IP ng main PC |
+| Online access nang walang port-forwarding | **Cloudflare Tunnel** (`cloudflared`, free) — may domain at auto HTTPS |
+| Private remote access (opsyon, mas madali) | **Tailscale** (WireGuard VPN) |
+| PWA / "Install app" sa phone | Service Worker + `manifest.json` (nasa system na) |
+| Backup | `mysqldump` + Windows Task Scheduler |
+
+---
+
+## 2. I-set up ang local server (offline-capable)
+
+1. I-install at i-start ang **Laragon** → `Start All` (Apache + MySQL). Kailangan ang PHP 8.1+.
+2. Ilagay ang project sa `C:\laragon\www\2ptrade1\`.
+3. Sa MySQL/phpMyAdmin, gumawa ng database na `2ptrade_db`, pagkatapos i-import:
+   - `database/2ptrade_db.sql` — kung gusto mo ng demo/seed data, **o**
+   - `database/schema.sql` — kung blangko ang gusto mo.
+4. I-edit ang `.env` (nasa folder root):
+   ```ini
+   APP_ENV=production
+   APP_DEBUG=0
+   APP_TIMEZONE=Asia/Manila
+   SESSION_SECURE=0
+   UPLOAD_MAX_BYTES=5242880
+
+   DB_HOST=127.0.0.1
+   DB_PORT=3306
+   DB_NAME=2ptrade_db
+   DB_USER=root
+   DB_PASS=root
+   DB_CHARSET=utf8mb4
+   ```
+   > **Huwag** i-set ang `SESSION_SECURE=1` kung gagamit ka ng HTTP sa LAN — magfa-fail ang login. Ang `0` ay gumagana sa parehong HTTP (LAN) at HTTPS (tunnel).
+5. Hanapin ang LAN IP ng main PC:
+   ```cmd
+   ipconfig
+   ```
+   Halimbawa: `192.168.1.50`.
+6. I-allow ang Apache sa **Windows Firewall** (inbound TCP port 80). Sa Laragon: `Menu → Apache → Allow firewall`.
+7. Sa router, i-set ang **DHCP reservation** para hindi magbago ang IP ng main PC. Huwag patayin ang PC (o gamitin ang "High performance" power plan).
+8. Sa ibang device, buksan: `http://192.168.1.50/2ptrade1/login.php`.
+9. I-verify ang kalusugan ng system: `http://192.168.1.50/2ptrade1/test_connection.php` — dapat ipakita ang `Database connected successfully!` at `OK` sa PWA files.
+10. **I-install ang PWA mula sa LAN URL** (browser menu → *Install app* / *Add to Home screen*). Mahalaga: ang `start_url` ng installed PWA ay naka-lock sa URL na pinag-installan mo. Kung mula sa public domain mo i-install, kapag nawala ang internet ay hindi nito maabot ang server. Kung mula sa LAN IP, gagana ito kahit offline ang internet.
+
+---
+
+## 3. Online access via Cloudflare Tunnel (recommended)
+
+Hindi na kailangang magbukas ng port sa router, at libre ang HTTPS.
+
+1. Gumawa ng Cloudflare account at idagdag ang domain mo (hal. `example.com`) bilang nameserver.
+2. I-download ang `cloudflared` para sa Windows: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/
+   Ilagay hal. sa `C:\cloudflared\cloudflared.exe`.
+3. Sa CMD/Administrator:
+   ```cmd
+   cloudflared tunnel login
+   cloudflared tunnel create 2ptrade
+   ```
+4. Gumawa ng `C:\cloudflared\config.yml`:
+   ```yaml
+   tunnel: <UUID-mula-sa-create>
+   credentials-file: C:\Users\<USER>\.cloudflared\<UUID>.json
+
+   ingress:
+     - hostname: 2ptrade.example.com
+       service: http://localhost:80
+     - service: http_status:404
+   ```
+5. I-route ang DNS at i-run:
+   ```cmd
+   cloudflared tunnel route dns 2ptrade 2ptrade.example.com
+   cloudflared tunnel --config C:\cloudflared\config.yml run 2ptrade
+   ```
+6. I-install bilang serbisyo para auto-start:
+   ```cmd
+   cloudflared service install
+   ```
+7. Test: `https://2ptrade.example.com/2ptrade1/test_connection.php`.
+
+> Ang code ay **hindi na nakadepende sa folder name**. Ang manifest, service worker, at registration ay awtomatikong nag-a-adjust kung naka-deploy sa `/2ptrade1/`, sa domain root, o sa likod ng tunnel.
+
+### Ginamit na setup: Tailscale (private, walang public domain) ✅
+
+**Naka-install at naka-connect na sa main PC:**
+- Tailscale version: `1.104.7` (Windows service, *Automatic*)
+- Tailnet account: `casapaoshereen@`
+- Tailscale IP: `100.70.100.84`
+- MagicDNS: `chewsuntea.tail16c0f1.ts.net`
+
+**Online URL gamit ang Tailscale:**
+```
+http://chewsuntea.tail16c0f1.ts.net/2ptrade1/login.php
+```
+(o `http://100.70.100.84/2ptrade1/login.php`)
+
+**Sa bawat remote device (phone/laptop):**
+1. I-install ang Tailscale mula sa https://tailscale.com/download
+2. Mag-login gamit ang **iisang account** (`casapaoshereen@`).
+3. Buksan ang URL sa itaas. Naka-encrypt (WireGuard), walang port forwarding, at gumagana kahit anong network.
+
+**Offline sa tindahan:** gamitin pa rin ang LAN IP (`http://192.168.1.50/2ptrade1/`) — hindi kailangan ang Tailscale kapag nasa iisang Wi-Fi.
+
+> Kung gusto ng PWA sa phone para sa offline, i-install ito **mula sa LAN URL**. Ang PWA na naka-install mula sa Tailscale URL ay para sa remote access at hindi gagana kapag walang internet.
+
+**Verify sa main PC:**
+```cmd
+"C:\Program Files\Tailscale\tailscale.exe" status
+```
+
+### PRIMARY: Permanenteng public link — ngrok Free ✅
+
+Walang biniling domain ang kailangan. Ang ngrok free account ay may **static dev domain** na **hindi nagbabago** kahit mag-restart.
+
+**PERMANENT PUBLIC URL (ibibahagi):**
+```
+https://dismiss-broadness-frays.ngrok-free.dev/2ptrade1/login.php
+```
+
+- Gumagana sa **kahit sinong may link** (hindi kailangan ng Tailscale o domain).
+- **HTTPS** → pwede ang PWA install ("Add to Home screen") mula sa URL na 'to.
+- **Auto-start:** `2ptrade-ngrok.vbs` sa Startup folder.
+- Ang dev domain ay nakatali sa ngrok account at **permanenteng hindi nagbabago**.
+- Ang URL ay **fixed** — hindi na kailangang hanapin o i-update kahit mag-restart ang PC.
+- **Browser warning:** sa unang bisita, makikita ng visitor ang ngrok "Visit Site" page — i-click lang nila ito bago makapasok.
+- Free limits: 20,000 requests/month, 1GB bandwidth (sapat sa maliit na shop).
+
+**Setup details (tapos na):**
+```cmd
+C:\laragon\bin\ngrok\ngrok.exe config add-authtoken <TOKEN>
+C:\laragon\bin\ngrok\ngrok.exe http 80
+```
+Config file: `C:\Users\ChewSun\AppData\Local\ngrok\ngrok.yml`
+
+### Fallback: Cloudflare Quick Tunnel
+
+May tumatakbo ring quick tunnel bilang backup:
+```
+https://privilege-institution-thumbs-grill.trycloudflare.com/2ptrade1/login.php
+```
+Nagbabago lang ang URL na 'to pag nag-restart ang cloudflared/PC. Kung kailangan, i-double-click ang `C:\cloudflared\show-url.bat`.
+
+**Kung gusto mo ng sariling branded domain** (hal. `2ptrade.yourdomain.com`, walang ngrok warning): bumili lang ng domain, idagdag sa Cloudflare, tapos gumawa tayo ng **named tunnel** (Hakbang 2–7 sa itaas). Pwede itong co-exist sa ngrok at Tailscale.
+
+---
+
+## 4. Kung cloud-only ang gusto (walang always-on PC)
+
+Pwede rin, **pero hindi ito gagana kapag nawala ang internet** — ang PWA ay magpapakita lang ng offline notice.
+
+- **InfinityFree / shared hosting:** i-upload ang **buong laman** ng folder sa `htdocs/` (including `icons/`, `uploads/`, at `.env`), gumawa ng MySQL DB, i-edit ang `.env`, i-import ang SQL, tapos bisitahin ang `/test_connection.php`. Ang `config/database.php` ay nagbasa na ng `.env` kahit disabled ang `putenv()`.
+- **VPS (Ubuntu + nginx + PHP-FPM + MariaDB + Certbot):** pinakamaganda para sa production kung kailangan ng tuloy-tuloy na online availability.
+- Sa pareho: panatilihing writable ang `uploads/` at `logs/` (755).
+
+---
+
+## 5. Ano ang mangyayari kapag offline?
+
+| Sitwasyon | Resulta |
+|---|---|
+| Nawala ang internet, buhay ang main PC at LAN | **Gumagana ang buong system** sa LAN IP / installed PWA. Walang kailangang gawin. |
+| Bumagsak ang Apache/MySQL o patay ang main PC | Makikita ang `offline.html`. Hindi ma-pe-perform ang orders (walang mawawalang data); i-restart ang Laragon at mag-reload. |
+| Bumalik ang koneksyon | Auto-reload ang offline page; normal na ulit ang lahat. |
+
+**Bakit hindi naka-cache ang PHP pages?** Dahil sa session at CSRF token — ang pag-cache ng authenticated pages ay magdudulot ng stale/wrong data at security issue. Ang static assets (CSS, JS, icons, images) lang ang naka-cache.
+
+---
+
+## 6. Backup (huwang kalimutan)
+
+I-schedule araw-araw gamit ang Windows Task Scheduler. Halimbawa ng `.bat`:
+
+```bat
+@echo off
+set STAMP=%date:~-4,4%%date:~-10,2%%date:~-7,2%
+mysqldump -u root -proot 2ptrade_db > "C:\backups\2ptrade_%STAMP%.sql"
+xcopy /E /Y "C:\laragon\www\2ptrade1\uploads\payment-proofs" "C:\backups\proofs_%STAMP%\" >nul
+copy /Y "C:\laragon\www\2ptrade1\.env" "C:\backups\env_%STAMP%.txt" >nul
+```
+
+I-copy ang backups sa ibang device o cloud storage, at **subukan ang restore** paminsan-minsan.
+
+---
+
+## 7. Final checklist
+
+- [ ] `test_connection.php` → database OK at lahat ng PWA files `OK`
+- [ ] Login bilang customer at owner
+- [ ] Test order + GCash proof upload
+- [ ] PWA naka-install sa phone **mula sa LAN URL**
+- [ ] Patayin ang internet (LAN lang) → gumagana pa rin
+- [ ] Tailscale service `Running` / `Automatic` → `http://chewsuntea.tail16c0f1.ts.net/2ptrade1/test_connection.php` gumagana
+- [ ] Remote device naka-login sa iisang tailnet at na-access ang system
+- [ ] Permanenteng ngrok URL gumagana at naibahagi sa gustong user: `https://dismiss-broadness-frays.ngrok-free.dev/2ptrade1/login.php`
+- [ ] PWA naka-install sa phone mula sa public URL (HTTPS) o LAN URL (offline)
+- [ ] Naka-schedule ang backup

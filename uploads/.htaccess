@@ -1,0 +1,7 @@
+# Uploaded assets: allow images to be displayed but block directory listing
+# and any server-side script execution from this directory.
+Options -Indexes
+
+<FilesMatch "\.(php|phtml|phar|php[0-9]?)$">
+    Require all denied
+</FilesMatch>
