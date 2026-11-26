@@ -182,12 +182,10 @@ Pwede rin, **pero hindi ito gagana kapag nawala ang internet** — ang PWA ay ma
 | Sitwasyon | Resulta |
 |---|---|
 | Nawala ang internet, buhay ang main PC at LAN | **Gumagana ang buong system** sa LAN IP / installed PWA. Walang kailangang gawin. |
-| Nawala ang internet, walang server na maabot (hal. naka-install mula sa Render) | Mabubukas ang **cached app shell** (`offline.html`): logo, cached product catalog, at form para mag-queue ng **Cash on Delivery** order. May offline banner. Hindi ito buong offline database. |
-| Bumalik ang koneksyon | Awtomatikong ire-replay ang naka-queue na orders sa `api/offline-order.php`; fresh CSRF token ang kukunin sa session. Kung expired ang session, mananatili ang queue hangga't hindi nag-log in ulit. |
+| Bumagsak ang Apache/MySQL o patay ang main PC | Makikita ang `offline.html`. Hindi ma-pe-perform ang orders (walang mawawalang data); i-restart ang Laragon at mag-reload. |
+| Bumalik ang koneksyon | Auto-reload ang offline page; normal na ulit ang lahat. |
 
-**Ano ang naka-cache:** app shell, CSS/JS, icons, logo, at public catalog (`api/catalog.php`). Ang authenticated PHP pages (login, dashboard, checkout, orders) ay **hindi** naka-cache dahil sa session at CSRF token — stale/wrong data at security issue ang mangyayari. Ang server pa rin ang nag-compute ng presyo at stock pag nag-replay ng queued order.
-
-**Limitasyon:** ang GCash order ay hindi pwedeng i-queue offline (kailangan ang proof upload at internet). Ang products/orders ay nasa server; ang naka-cache ay catalog lang para sa pag-browse.
+**Bakit hindi naka-cache ang PHP pages?** Dahil sa session at CSRF token — ang pag-cache ng authenticated pages ay magdudulot ng stale/wrong data at security issue. Ang static assets (CSS, JS, icons, images) lang ang naka-cache.
 
 ---
 
