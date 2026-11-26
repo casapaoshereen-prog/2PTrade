@@ -137,7 +137,12 @@
         },
 
         flush: function () {
-            if (flushing || !navigator.onLine) {
+            // Never fall back to navigator.onLine: it is true on a LAN-only
+            // connection, where a local database could be reachable but there
+            // is no real internet yet.
+            var online = window.PTOnline ? window.PTOnline.isOnline() : false;
+
+            if (flushing || !online) {
                 return Promise.resolve({ synced: 0, failed: 0 });
             }
 
@@ -225,7 +230,17 @@
     window.PTOfflineQueue = api;
 
     window.addEventListener('online', function () {
-        api.flush();
+        if (window.PTOnline) {
+            window.PTOnline.check().then(function (online) {
+                if (online) api.flush();
+            });
+        }
+    });
+
+    window.addEventListener('pt:connectivity', function (event) {
+        if (event.detail && event.detail.online) {
+            api.flush();
+        }
     });
 
     window.addEventListener('message', function (event) {

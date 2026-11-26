@@ -357,14 +357,12 @@ $customerName = $_SESSION["name"] ?? "Customer";
         }
     });
 
-    // OFFLINE: queue the message on this device and replay it when online.
+    // Offline actions are kept on the device and written to the database
+    // automatically once there is a real connection. No queue/sync UI is
+    // shown, so the flow looks the same as when online.
     (function () {
         var form = document.getElementById("sendMessageForm");
         if (!form) return;
-
-        var statusEl = document.createElement("p");
-        statusEl.className = "mt-3 text-sm font-semibold text-green-700";
-        form.appendChild(statusEl);
 
         function queueKey() {
             if (window.crypto && crypto.randomUUID) {
@@ -374,32 +372,37 @@ $customerName = $_SESSION["name"] ?? "Customer";
         }
 
         form.addEventListener("submit", function (event) {
-            if (navigator.onLine || !window.PTOfflineQueue) {
-                return;
-            }
+            if (form.dataset.ptHandled === "1") return;
+            if (!window.PTOfflineQueue || !window.PTOnline) return;
 
             event.preventDefault();
-            statusEl.textContent = "";
+            var submitter = event.submitter;
+            var button = form.querySelector('button[type="submit"]');
+            if (button) button.disabled = true;
 
-            var text = form.elements.message.value.trim();
-            if (text === "") {
-                statusEl.textContent = "Please enter a message first.";
-                return;
-            }
-
-            window.PTOfflineQueue.enqueue({
-                kind: "message",
-                payload: {
-                    idempotency_key: queueKey(),
-                    message: text
+            window.PTOnline.resolve().then(function (online) {
+                if (online) {
+                    window.PTOnline.submitNaturally(form, submitter);
+                    return;
                 }
-            }).then(function () {
-                statusEl.textContent =
-                    "Message naka-queue sa device. Isi-sync pag bumalik ang koneksyon.";
-                form.reset();
-            }).catch(function () {
-                statusEl.textContent =
-                    "Hindi ma-save ang message sa device. Subukan ulit.";
+
+                var text = form.elements.message.value.trim();
+                if (text === "") {
+                    if (button) button.disabled = false;
+                    return;
+                }
+
+                window.PTOfflineQueue.enqueue({
+                    kind: "message",
+                    payload: {
+                        idempotency_key: queueKey(),
+                        message: text
+                    }
+                }).then(function () {
+                    form.reset();
+                }).catch(function () {
+                    if (button) button.disabled = false;
+                });
             });
         });
     }());

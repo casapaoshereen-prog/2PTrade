@@ -1,0 +1,138 @@
+/*
+ * Tracks real internet connectivity, not just navigator.onLine.
+ *
+ * navigator.onLine stays true on a LAN-only connection, so an offline device
+ * could still reach a local database and save too early. Every action checks
+ * this module first: a public internet probe must succeed before the app
+ * endpoint is considered "online". Nothing about queueing or syncing is shown
+ * to the user.
+ */
+(function () {
+    'use strict';
+
+    var state = false;
+    var pending = null;
+
+    // no-cors is enough: an opaque response still proves the request reached
+    // the public internet. Several probes avoid a single provider outage.
+    var INTERNET_PROBES = [
+        'https://connectivitycheck.gstatic.com/generate_204',
+        'https://www.google.com/generate_204',
+        'https://www.cloudflare.com/cdn-cgi/trace'
+    ];
+
+    function appEndpoint() {
+        return new URL(
+            'api/connectivity.php',
+            window.PT_APP_BASE || document.baseURI
+        ).href;
+    }
+
+    function emit() {
+        window.dispatchEvent(new CustomEvent('pt:connectivity', {
+            detail: { online: state }
+        }));
+    }
+
+    function probe(url, options) {
+        var separator = url.indexOf('?') === -1 ? '?' : '&';
+        return fetch(url + separator + '_=' + Date.now(), {
+            mode: 'no-cors',
+            cache: 'no-store',
+            credentials: 'omit',
+            signal: options.signal
+        }).then(function () { return true; }).catch(function () { return false; });
+    }
+
+    function hasInternet(options) {
+        return Promise.all(INTERNET_PROBES.map(function (url) {
+            return probe(url, options);
+        })).then(function (results) {
+            return results.some(Boolean);
+        });
+    }
+
+    function canReachApp(options) {
+        return fetch(appEndpoint(), {
+            cache: 'no-store',
+            credentials: 'omit',
+            mode: 'cors',
+            signal: options.signal
+        }).then(function (response) { return response.ok; }).catch(function () { return false; });
+    }
+
+    function check() {
+        if (pending) {
+            return pending;
+        }
+
+        var options = {};
+        var timer = null;
+
+        if (typeof AbortController !== 'undefined') {
+            var controller = new AbortController();
+            options.signal = controller.signal;
+            timer = setTimeout(function () { controller.abort(); }, 6000);
+        }
+
+        pending = hasInternet(options)
+            .then(function (internet) {
+                if (!internet) return false;
+                return canReachApp(options);
+            })
+            .catch(function () { return false; })
+            .then(function (online) {
+                if (timer) clearTimeout(timer);
+                state = online;
+                pending = null;
+                emit();
+                return online;
+            });
+
+        return pending;
+    }
+
+    function submitNaturally(form, submitter) {
+        if (!form) return;
+        form.dataset.ptHandled = '1';
+
+        if (typeof form.requestSubmit === 'function') {
+            try {
+                form.requestSubmit(submitter || undefined);
+                return;
+            } catch (error) {
+                // Fall through to the legacy path below.
+            }
+        }
+
+        if (submitter && submitter.name) {
+            var hidden = form.querySelector('input[data-pt-submitter]');
+            if (!hidden) {
+                hidden = document.createElement('input');
+                hidden.type = 'hidden';
+                hidden.setAttribute('data-pt-submitter', '1');
+                form.appendChild(hidden);
+            }
+            hidden.name = submitter.name;
+            hidden.value = submitter.value || '1';
+        }
+
+        form.submit();
+    }
+
+    window.PTOnline = {
+        isOnline: function () { return state; },
+        check: check,
+        resolve: check,
+        submitNaturally: submitNaturally
+    };
+
+    window.addEventListener('online', check);
+    window.addEventListener('offline', function () {
+        state = false;
+        emit();
+    });
+
+    setInterval(check, 30000);
+    check();
+}());

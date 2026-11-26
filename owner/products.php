@@ -762,14 +762,13 @@ deleteButton.addEventListener("click", function() {
     });
 });
 
-// OFFLINE: queue new products on this device and replay them when online.
+// Offline product additions are kept on the device and written to the
+// database automatically once there is a real connection. No queue/sync UI is
+// shown, so the flow looks the same as when online. Editing an existing
+// product still needs a live connection.
 (function () {
     var form = document.getElementById("productForm");
     if (!form) return;
-
-    var statusEl = document.createElement("p");
-    statusEl.className = "mt-3 text-sm font-semibold text-green-700";
-    form.appendChild(statusEl);
 
     function queueKey() {
         if (window.crypto && crypto.randomUUID) {
@@ -779,48 +778,53 @@ deleteButton.addEventListener("click", function() {
     }
 
     form.addEventListener("submit", function (event) {
-        if (navigator.onLine || !window.PTOfflineQueue) {
-            return;
-        }
+        if (form.dataset.ptHandled === "1") return;
+        if (!window.PTOfflineQueue || !window.PTOnline) return;
 
         event.preventDefault();
-        statusEl.textContent = "";
+        var submitter = event.submitter;
+        var button = form.querySelector('button[type="submit"]');
+        if (button) button.disabled = true;
 
-        if (form.querySelector('[name="update_product"]')) {
-            statusEl.textContent =
-                "Editing a product needs a connection. Please try again when online.";
-            return;
-        }
+        window.PTOnline.resolve().then(function (online) {
+            if (online) {
+                window.PTOnline.submitNaturally(form, submitter);
+                return;
+            }
 
-        var payload = {
-            idempotency_key: queueKey(),
-            category: form.elements.category.value,
-            name: form.elements.name.value.trim(),
-            description: form.elements.description.value.trim(),
-            price: form.elements.price.value,
-            stock: form.elements.stock.value,
-            unit: form.elements.unit.value
-        };
+            // An existing product cannot be edited from a stale offline copy.
+            if (form.querySelector('[name="update_product"]')) {
+                if (button) button.disabled = false;
+                return;
+            }
 
-        if (
-            payload.name === "" || payload.price === "" ||
-            payload.stock === "" || payload.category === "" ||
-            payload.unit === ""
-        ) {
-            statusEl.textContent = "Please complete all required fields.";
-            return;
-        }
+            var payload = {
+                idempotency_key: queueKey(),
+                category: form.elements.category.value,
+                name: form.elements.name.value.trim(),
+                description: form.elements.description.value.trim(),
+                price: form.elements.price.value,
+                stock: form.elements.stock.value,
+                unit: form.elements.unit.value
+            };
 
-        window.PTOfflineQueue.enqueue({
-            kind: "product",
-            payload: payload
-        }).then(function () {
-            statusEl.textContent =
-                "Product naka-queue sa device. Isi-sync pag bumalik ang koneksyon.";
-            form.reset();
-        }).catch(function () {
-            statusEl.textContent =
-                "Hindi ma-save ang product sa device. Subukan ulit.";
+            if (
+                payload.name === "" || payload.price === "" ||
+                payload.stock === "" || payload.category === "" ||
+                payload.unit === ""
+            ) {
+                if (button) button.disabled = false;
+                return;
+            }
+
+            window.PTOfflineQueue.enqueue({
+                kind: "product",
+                payload: payload
+            }).then(function () {
+                form.reset();
+            }).catch(function () {
+                if (button) button.disabled = false;
+            });
         });
     });
 }());

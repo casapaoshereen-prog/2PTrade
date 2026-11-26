@@ -804,19 +804,25 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
         const isGcash = paymentMethodSelect.value === "GCash";
 
         gcashInstructions.classList.toggle("hidden", !isGcash);
-        paymentProofInput.required = isGcash;
+        // A proof screenshot is only required once there is a real connection.
+        // Offline orders are recorded as Cash on Delivery.
+        paymentProofInput.required = isGcash &&
+            (!window.PTOnline || window.PTOnline.isOnline());
     }
 
     paymentMethodSelect.addEventListener(
         "change",
         toggleGcashInstructions
     );
+    window.addEventListener("pt:connectivity", toggleGcashInstructions);
 
     // Restore the correct display after form validation
     toggleGcashInstructions();
 
-    // OFFLINE ORDER QUEUE: save the order on the device when there is no
-    // connection. The server will recalculate prices and stock on replay.
+    // Offline orders are kept on the device and written to the database
+    // automatically once there is a real connection. No queue/sync UI is
+    // shown, so the flow looks the same as when online. The server still
+    // recalculates prices and stock on replay.
     window.PT_CHECKOUT_CART = <?= json_encode(
         $cartProducts,
         JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
@@ -826,10 +832,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
         var checkoutForm = document.querySelector('form[enctype="multipart/form-data"]');
         if (!checkoutForm) return;
 
-        var statusEl = document.createElement("p");
-        statusEl.className = "mt-3 text-sm font-semibold text-green-700";
-        checkoutForm.appendChild(statusEl);
-
         function queueKey() {
             if (window.crypto && crypto.randomUUID) {
                 return crypto.randomUUID();
@@ -838,50 +840,52 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
         }
 
         checkoutForm.addEventListener("submit", function (event) {
-            if (navigator.onLine || !window.PTOfflineQueue) {
-                return;
-            }
+            if (checkoutForm.dataset.ptHandled === "1") return;
+            if (!window.PTOfflineQueue || !window.PTOnline) return;
 
             event.preventDefault();
-            statusEl.textContent = "";
+            var submitter = event.submitter;
+            var button = checkoutForm.querySelector('button[type="submit"]');
+            if (button) button.disabled = true;
 
-            if (paymentMethodSelect.value === "GCash") {
-                statusEl.textContent =
-                    "GCash needs internet for the payment screenshot. Please use Cash on Delivery while offline, or try again when online.";
-                return;
-            }
+            window.PTOnline.resolve().then(function (online) {
+                if (online) {
+                    window.PTOnline.submitNaturally(checkoutForm, submitter);
+                    return;
+                }
 
-            var items = (window.PT_CHECKOUT_CART || []).map(function (item) {
-                return {
-                    product_id: parseInt(item.id, 10),
-                    quantity: parseFloat(item.quantity)
-                };
-            }).filter(function (item) {
-                return item.product_id > 0 && item.quantity > 0;
-            });
-
-            if (items.length === 0) {
-                statusEl.textContent = "Your cart is no longer available. Please refresh when online.";
-                return;
-            }
-
-            var payload = {
-                idempotency_key: queueKey(),
-                delivery_address: document.getElementById("delivery_address").value.trim(),
-                contact_number: document.getElementById("contact_number").value.trim(),
-                payment_method: "Cash on Delivery",
-                items: items
-            };
-
-            window.PTOfflineQueue.enqueue({ kind: "order", payload: payload })
-                .then(function () {
-                    statusEl.textContent =
-                        "Order naka-queue sa device. Awtomatikong isi-sync pag bumalik ang koneksyon.";
-                })
-                .catch(function () {
-                    statusEl.textContent =
-                        "Hindi ma-save ang order sa device. Subukan ulit.";
+                var items = (window.PT_CHECKOUT_CART || []).map(function (item) {
+                    return {
+                        product_id: parseInt(item.id, 10),
+                        quantity: parseFloat(item.quantity)
+                    };
+                }).filter(function (item) {
+                    return item.product_id > 0 && item.quantity > 0;
                 });
+
+                if (items.length === 0) {
+                    if (button) button.disabled = false;
+                    return;
+                }
+
+                var payload = {
+                    idempotency_key: queueKey(),
+                    delivery_address: document.getElementById("delivery_address").value.trim(),
+                    contact_number: document.getElementById("contact_number").value.trim(),
+                    payment_method: "Cash on Delivery",
+                    items: items
+                };
+
+                window.PTOfflineQueue.enqueue({ kind: "order", payload: payload })
+                    .then(function () {
+                        var cartKey = "pt_cart_" + (window.PT_USER_ID || "guest");
+                        try { localStorage.removeItem(cartKey); } catch (e) {}
+                        window.location.href = "home.php";
+                    })
+                    .catch(function () {
+                        if (button) button.disabled = false;
+                    });
+            });
         });
     }());
 

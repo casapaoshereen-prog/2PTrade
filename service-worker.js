@@ -2,7 +2,7 @@
 // asset URLs from that scope. This works at a domain root (Render), in a
 // subfolder (Laragon /2ptrade1/), and behind a tunnel.
 const APP_BASE = new URL(self.registration.scope || self.location.href).pathname;
-const CACHE_NAME = '2ptrade-pwa-v7';
+const CACHE_NAME = '2ptrade-pwa-v8';
 const APP_PREFIX = '2ptrade-';
 
 const OFFLINE_URL = APP_BASE + 'offline.html';
@@ -12,8 +12,8 @@ const OFFLINE_URL = APP_BASE + 'offline.html';
 const STATIC_ASSETS = [
     APP_BASE + 'css/output.css',
     APP_BASE + 'js/pwa-register.js',
+    APP_BASE + 'js/connectivity.js',
     APP_BASE + 'js/offline-queue.js',
-    APP_BASE + 'js/offline-banner.js',
     APP_BASE + 'js/push.js',
     APP_BASE + 'api/catalog.php',
     APP_BASE + 'pwa-icons/icon-192.png',
@@ -127,13 +127,6 @@ self.addEventListener('message', (event) => {
         self.skipWaiting();
     }
 
-    if (event.data && event.data.type === 'PT_OFFLINE') {
-        self.clients.matchAll({ type: 'window' }).then(clients => {
-            clients.forEach(client => {
-                client.postMessage({ type: 'PT_OFFLINE' });
-            });
-        });
-    }
 });
 
 // FETCH
