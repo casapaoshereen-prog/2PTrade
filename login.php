@@ -2,15 +2,20 @@
 <?php
 require_once __DIR__ . "/config/bootstrap.php";
 
-// Keep CSRF protection, but show a retry notice on this page instead of the
-// full-screen CSRF error page.
+// Keep CSRF protection. A stale token (expired session, old tab, or cached
+// form) is healed automatically: rotate it and reload with a fresh token.
 $csrfFailed = !verify_csrf_request(false);
 $message = "";
 $username = "";
 
 if ($csrfFailed) {
     csrf_rotate();
-    $message = "Your session expired. Please try again.";
+    header('Location: ' . app_base_path() . '/login.php?session_refreshed=1');
+    exit;
+}
+
+if (($_GET['session_refreshed'] ?? '') === '1') {
+    $message = "Session refreshed. Please log in again.";
 }
 
 require_once __DIR__ . "/config/database.php";

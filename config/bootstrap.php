@@ -106,6 +106,14 @@ ini_set('display_errors', env_value('APP_DEBUG', '0') === '1' ? '1' : '0');
 error_reporting(E_ALL);
 
 if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
+    // Keep sessions alive long enough for a shop shift. A stale PHP session
+    // makes the login CSRF token mismatch and shows "session expired".
+    $sessionLifetime = (int) (env_value('SESSION_LIFETIME') ?? 28800);
+    if ($sessionLifetime < 3600) {
+        $sessionLifetime = 28800;
+    }
+    ini_set('session.gc_maxlifetime', (string) $sessionLifetime);
+
     $sessionSecure = env_value('SESSION_SECURE');
     $isHttps = $sessionSecure !== null
         ? $sessionSecure === '1'
