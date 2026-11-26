@@ -2,20 +2,27 @@
 <?php
 require_once __DIR__ . "/config/bootstrap.php";
 
-// Keep CSRF protection. A stale token (expired session, old tab, or cached
-// form) is healed automatically: rotate it and reload with a fresh token.
-$csrfFailed = !verify_csrf_request(false);
-$message = "";
-$username = "";
-
-if ($csrfFailed) {
-    csrf_rotate();
-    header('Location: ' . app_base_path() . '/login.php?session_refreshed=1');
+// Post/Redirect/Get: every failed POST ends with a redirect, so refreshing
+// the page never asks "Resubmit the form?" and cannot replay a stale token.
+function login_flash_redirect(string $message, string $enteredUsername = ''): never
+{
+    $_SESSION['login_flash'] = $message;
+    $_SESSION['login_flash_username'] = $enteredUsername;
+    header('Location: ' . app_base_path() . '/login.php', true, 303);
     exit;
 }
 
-if (($_GET['session_refreshed'] ?? '') === '1') {
-    $message = "Session refreshed. Please log in again.";
+$message = (string) ($_SESSION['login_flash'] ?? '');
+$username = (string) ($_SESSION['login_flash_username'] ?? '');
+unset($_SESSION['login_flash'], $_SESSION['login_flash_username']);
+
+// A stale token (expired session, old tab, or cached form) is healed by a
+// fresh token on the redirected GET.
+$csrfFailed = !verify_csrf_request(false);
+
+if ($csrfFailed) {
+    csrf_rotate();
+    login_flash_redirect('Session refreshed. Please log in again.');
 }
 
 require_once __DIR__ . "/config/database.php";
@@ -28,9 +35,9 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
     );
 
     if ($username === "" || $password === "") {
-        $message = "Please enter your username and password.";
+        login_flash_redirect("Please enter your username and password.", $username);
     } elseif ($hasOuterWhitespace) {
-        $message = "Invalid username or password.";
+        login_flash_redirect("Invalid username or password.", $username);
     } else {
         try {
             // BINARY makes the lookup case-sensitive despite the table's
@@ -77,10 +84,10 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
             }
 
             audit_log('login_failed', ['username' => $username]);
-            $message = "Invalid username or password.";
+            login_flash_redirect("Invalid username or password.", $username);
         } catch (PDOException $e) {
             error_log("Login error: " . $e->getMessage());
-            $message = "Unable to log in right now. Please try again.";
+            login_flash_redirect("Unable to log in right now. Please try again.", $username);
         }
     }
 }
