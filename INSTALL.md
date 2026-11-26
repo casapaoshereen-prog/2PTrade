@@ -171,7 +171,7 @@ o i-double-click ang `C:\cloudflared\show-url.bat`. Ang primary link na ibibahag
 
 Pwede rin, **pero hindi ito gagana kapag nawala ang internet** — ang PWA ay magpapakita lang ng offline notice.
 
-- **InfinityFree / shared hosting:** i-upload ang **buong laman** ng folder sa `htdocs/` (including `icons/`, `uploads/`, at `.env`), gumawa ng MySQL DB, i-edit ang `.env`, i-import ang SQL, tapos bisitahin ang `/test_connection.php`. Ang `config/database.php` ay nagbasa na ng `.env` kahit disabled ang `putenv()`.
+- **InfinityFree / shared hosting:** i-upload ang **buong laman** ng folder sa `htdocs/` (including `pwa-icons/`, `uploads/`, at `.env`), gumawa ng MySQL DB, i-edit ang `.env`, i-import ang SQL, tapos bisitahin ang `/test_connection.php`. Ang `config/database.php` ay nagbasa na ng `.env` kahit disabled ang `putenv()`.
 - **VPS (Ubuntu + nginx + PHP-FPM + MariaDB + Certbot):** pinakamaganda para sa production kung kailangan ng tuloy-tuloy na online availability.
 - Sa pareho: panatilihing writable ang `uploads/` at `logs/` (755).
 

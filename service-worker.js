@@ -1,17 +1,21 @@
-const CACHE_NAME = '2ptrade-pwa-v3';
+// The worker is registered with the app root as its scope, so derive all
+// asset URLs from that scope. This works at a domain root (Render), in a
+// subfolder (Laragon /2ptrade1/), and behind a tunnel.
+const APP_BASE = new URL(self.registration.scope || self.location.href).pathname;
+const CACHE_NAME = '2ptrade-pwa-v4';
 const APP_PREFIX = '2ptrade-';
 
-const OFFLINE_URL = '/2ptrade1/offline.html';
+const OFFLINE_URL = APP_BASE + 'offline.html';
 
 // Only public static files are cached.
 // Do not add PHP pages, customer records, or authenticated responses.
 const STATIC_ASSETS = [
-    '/2ptrade1/css/output.css',
-    '/2ptrade1/js/pwa-register.js',
-    '/2ptrade1/icons/icon-192.png',
-    '/2ptrade1/icons/icon-512.png',
-    '/2ptrade1/icons/icon-512-maskable.png',
-    '/2ptrade1/uploads/logo-2ptrade.jpg'
+    APP_BASE + 'css/output.css',
+    APP_BASE + 'js/pwa-register.js',
+    APP_BASE + 'pwa-icons/icon-192.png',
+    APP_BASE + 'pwa-icons/icon-512.png',
+    APP_BASE + 'pwa-icons/icon-512-maskable.png',
+    APP_BASE + 'uploads/logo-2ptrade.jpg'
 ];
 
 // INSTALL
