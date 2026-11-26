@@ -12,7 +12,7 @@ Mga phone/PC sa tindahan ──Wi-Fi/LAN──> [Always-on PC: Apache + MySQL + 
                                     Remote users sa internet
 ```
 
-- **Offline (walang internet):** gumagamit ang mga device sa LAN ng `http://192.168.1.50/2ptrade1/`. Buong system ang gumagana — login, order, upload, reports — dahil ang server ay nasa local network, hindi sa internet.
+- **Offline (walang internet):** gumagamit ang mga device sa LAN ng `https://10.134.44.251/2ptrade1/`. Buong system ang gumagana — login, order, upload, reports — dahil ang server ay nasa local network, hindi sa internet.
 - **Online:** ang Cloudflare Tunnel (o Tailscale) ay nagpapakilala ng parehong server sa internet via domain + HTTPS. **Hindi na kailangang mag-sync ng database** dahil iisang MySQL ang ginagamit ng pareho.
 
 Bakit hindi dalawang hiwalay na deployment (cloud + local)? Dahil magkakahiwalay ang orders at stock, at magkakaroon ng conflict. Iwasan ito maliban na lang kung talagang kailangan.
@@ -56,12 +56,13 @@ Bakit hindi dalawang hiwalay na deployment (cloud + local)? Dahil magkakahiwalay
    ```cmd
    ipconfig
    ```
-   Halimbawa: `192.168.1.50`.
-6. I-allow ang Apache sa **Windows Firewall** (inbound TCP port 80). Sa Laragon: `Menu → Apache → Allow firewall`.
+   Aktwal sa setup na 'to: `10.134.44.251`. Pwede itong magbago; i-check uli ang `ipconfig` kung may error.
+6. I-allow ang Apache sa **Windows Firewall** (inbound TCP port **80 at 443**). Sa Laragon: `Menu → Apache → Allow firewall`.
 7. Sa router, i-set ang **DHCP reservation** para hindi magbago ang IP ng main PC. Huwag patayin ang PC (o gamitin ang "High performance" power plan).
-8. Sa ibang device, buksan: `http://192.168.1.50/2ptrade1/login.php`.
-9. I-verify ang kalusugan ng system: `http://192.168.1.50/2ptrade1/test_connection.php` — dapat ipakita ang `Database connected successfully!` at `OK` sa PWA files.
-10. **I-install ang PWA mula sa LAN URL** (browser menu → *Install app* / *Add to Home screen*). Mahalaga: ang `start_url` ng installed PWA ay naka-lock sa URL na pinag-installan mo. Kung mula sa public domain mo i-install, kapag nawala ang internet ay hindi nito maabot ang server. Kung mula sa LAN IP, gagana ito kahit offline ang internet.
+   > **PWA requirement:** kailangan ang HTTPS sa LAN. I-install ang local CA (`C:\laragon\etc\ssl\2ptrade\ca.crt`) sa **Trusted Root Certification Authorities** ng bawat device bago buksan ang HTTPS URL.
+8. Sa ibang device, buksan: `https://10.134.44.251/2ptrade1/login.php`.
+9. I-verify ang kalusugan ng system: `https://10.134.44.251/2ptrade1/test_connection.php` — dapat ipakita ang `Database connected successfully!` at `OK` sa PWA files.
+10. **I-install ang PWA mula sa HTTPS LAN URL** (browser menu → *Install app* / *Add to Home screen*). Mahalaga: ang `start_url` ng installed PWA ay naka-lock sa URL na pinag-installan mo. Kung mula sa public domain mo i-install, kapag nawala ang internet ay hindi nito maabot ang server. Kung mula sa HTTPS LAN IP, gagana ito kahit offline ang internet.
 
 ---
 
@@ -119,9 +120,9 @@ http://chewsuntea.tail16c0f1.ts.net/2ptrade1/login.php
 2. Mag-login gamit ang **iisang account** (`casapaoshereen@`).
 3. Buksan ang URL sa itaas. Naka-encrypt (WireGuard), walang port forwarding, at gumagana kahit anong network.
 
-**Offline sa tindahan:** gamitin pa rin ang LAN IP (`http://192.168.1.50/2ptrade1/`) — hindi kailangan ang Tailscale kapag nasa iisang Wi-Fi.
+**Offline sa tindahan:** gamitin pa rin ang LAN IP (`https://10.134.44.251/2ptrade1/`) — hindi kailangan ang Tailscale kapag nasa iisang Wi-Fi.
 
-> Kung gusto ng PWA sa phone para sa offline, i-install ito **mula sa LAN URL**. Ang PWA na naka-install mula sa Tailscale URL ay para sa remote access at hindi gagana kapag walang internet.
+> Kung gusto ng PWA sa phone para sa offline, i-install ito **mula sa HTTPS LAN URL**. Ang PWA na naka-install mula sa Tailscale/public URL ay para sa remote access at hindi gagana kapag walang internet.
 
 **Verify sa main PC:**
 ```cmd
@@ -154,11 +155,13 @@ Config file: `C:\Users\ChewSun\AppData\Local\ngrok\ngrok.yml`
 
 ### Fallback: Cloudflare Quick Tunnel
 
-May tumatakbo ring quick tunnel bilang backup:
+Pwede ring magpatakbo ng quick tunnel bilang backup, pero **hindi ito permanent** — nagbabago ang URL sa bawat restart ng cloudflared/PC. Huwag gamitin ang lumang URL sa docs; kumuha ng **bagong URL** mula sa:
+
 ```
-https://privilege-institution-thumbs-grill.trycloudflare.com/2ptrade1/login.php
+C:\cloudflared\quicktunnel.log
 ```
-Nagbabago lang ang URL na 'to pag nag-restart ang cloudflared/PC. Kung kailangan, i-double-click ang `C:\cloudflared\show-url.bat`.
+
+o i-double-click ang `C:\cloudflared\show-url.bat`. Ang primary link na ibibahagi ay ang permanenteng ngrok URL sa itaas.
 
 **Kung gusto mo ng sariling branded domain** (hal. `2ptrade.yourdomain.com`, walang ngrok warning): bumili lang ng domain, idagdag sa Cloudflare, tapos gumawa tayo ng **named tunnel** (Hakbang 2–7 sa itaas). Pwede itong co-exist sa ngrok at Tailscale.
 
@@ -205,12 +208,14 @@ I-copy ang backups sa ibang device o cloud storage, at **subukan ang restore** p
 ## 7. Final checklist
 
 - [ ] `test_connection.php` → database OK at lahat ng PWA files `OK`
+- [ ] Local CA (`C:\laragon\etc\ssl\2ptrade\ca.crt`) naka-trust sa main PC **at sa bawat device**
+- [ ] HTTPS LAN gumagana: `https://10.134.44.251/2ptrade1/test_connection.php`
 - [ ] Login bilang customer at owner
 - [ ] Test order + GCash proof upload
-- [ ] PWA naka-install sa phone **mula sa LAN URL**
+- [ ] PWA naka-install sa phone **mula sa HTTPS LAN URL**
 - [ ] Patayin ang internet (LAN lang) → gumagana pa rin
 - [ ] Tailscale service `Running` / `Automatic` → `http://chewsuntea.tail16c0f1.ts.net/2ptrade1/test_connection.php` gumagana
 - [ ] Remote device naka-login sa iisang tailnet at na-access ang system
 - [ ] Permanenteng ngrok URL gumagana at naibahagi sa gustong user: `https://dismiss-broadness-frays.ngrok-free.dev/2ptrade1/login.php`
-- [ ] PWA naka-install sa phone mula sa public URL (HTTPS) o LAN URL (offline)
+- [ ] PWA naka-install sa phone mula sa **HTTPS LAN URL** (offline) o public URL (remote)
 - [ ] Naka-schedule ang backup
