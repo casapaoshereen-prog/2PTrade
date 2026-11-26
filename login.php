@@ -91,20 +91,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
     }
 }
 
-// Redirect users who are already logged in
-if (isset($_SESSION["user_id"])) {
-
-    if (($_SESSION["role"] ?? "") === "owner") {
-        header("Location: owner/dashboard.php");
-        exit;
-    }
-
-    if (($_SESSION["role"] ?? "") === "customer") {
-        header("Location: customer/home.php");
-        exit;
-    }
-}
-
+// Always render the login form first, even if another tab already has a
+// session. This keeps the root URL and PWA start_url predictable: / → login.
 ?>
 
 <!DOCTYPE html>
