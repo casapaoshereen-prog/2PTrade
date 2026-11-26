@@ -1,5 +1,4 @@
-
-const CACHE_NAME = '2ptrade-pwa-v2';
+const CACHE_NAME = '2ptrade-pwa-v3';
 const APP_PREFIX = '2ptrade-';
 
 const OFFLINE_URL = '/2ptrade1/offline.html';
