@@ -23,9 +23,18 @@
     var workerUrl = new URL('service-worker.js', appRoot).href;
 
     window.addEventListener('load', function () {
-        navigator.serviceWorker.register(workerUrl, { scope: appRoot.href })
+        navigator.serviceWorker.register(workerUrl, {
+            scope: appRoot.href,
+            // Always check the network for a newer worker. This prevents an
+            // installed PWA from staying on an old cached offline.html.
+            updateViaCache: 'none'
+        })
             .then(function (registration) {
                 console.log('2PTrade Service Worker registered:', registration.scope);
+
+                if (typeof registration.update === 'function') {
+                    registration.update().catch(function () {});
+                }
             })
             .catch(function (error) {
                 console.error('2PTrade Service Worker registration failed:', error);
