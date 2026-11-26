@@ -381,11 +381,6 @@ $showAddForm = is_string($addParam) && $addParam === "1";
                         Edit Meat/Cut
                     </button>
 
-                    <button type="button" id="quickEditButton" disabled
-                            class="rounded-lg border border-gray-300 px-4 py-3 text-sm font-semibold text-gray-400 disabled:cursor-not-allowed">
-                        Quick Stock/Price
-                    </button>
-
                     <button type="button" id="deleteSelectedButton" disabled
                             class="rounded-lg border border-red-200 px-4 py-3 text-sm font-semibold text-gray-400 disabled:cursor-not-allowed">
                         Delete Meat/Cut
@@ -651,7 +646,7 @@ $showAddForm = is_string($addParam) && $addParam === "1";
 
             <div class="border-t border-gray-200 bg-gray-50 px-5 py-3">
                 <p class="text-xs text-gray-500">
-                    Tip: Use “Edit Meat/Cut” to change the category, product name, or description. Use “Quick Stock/Price” to update stock and price in the table.
+                    Tip: Use “Edit Meat/Cut” to change the category, product name, description, stock, and price.
                 </p>
             </div>
         </section>
@@ -666,14 +661,12 @@ const sidebar = document.getElementById("sidebar");
 const overlay = document.getElementById("sidebarOverlay");
 
 const editButton = document.getElementById("editSelectedButton");
-const quickEditButton = document.getElementById("quickEditButton");
 const deleteButton = document.getElementById("deleteSelectedButton");
 const deleteForm = document.getElementById("deleteSelectedForm");
 const deleteIdInput = document.getElementById("selectedDeleteId");
 const selectionMessage = document.getElementById("selectionMessage");
 
 let selectedRow = null;
-let editingRow = null;
 
 // SIDEBAR
 function openMenu() {
@@ -709,8 +702,6 @@ document.querySelectorAll("[data-product-row]").forEach(row => {
         // Do not change selection when clicking an input or button.
         if (event.target.closest("input, button, select, a, form")) return;
 
-        if (editingRow) return;
-
         if (selectedRow) {
             selectedRow.classList.remove(
                 "bg-green-100",
@@ -730,14 +721,10 @@ document.querySelectorAll("[data-product-row]").forEach(row => {
         );
 
         editButton.disabled = false;
-        quickEditButton.disabled = false;
         deleteButton.disabled = false;
 
         editButton.classList.remove("text-gray-400");
         editButton.classList.add("text-green-700", "hover:bg-green-50");
-
-        quickEditButton.classList.remove("text-gray-400");
-        quickEditButton.classList.add("text-green-700", "hover:bg-green-50");
 
         deleteButton.classList.remove("text-gray-400");
         deleteButton.classList.add("text-red-600", "hover:bg-red-50");
@@ -749,46 +736,13 @@ document.querySelectorAll("[data-product-row]").forEach(row => {
 
 // EDIT FULL PRODUCT DETAILS (category, meat/cut name, description, etc.)
 editButton.addEventListener("click", function() {
-    if (!selectedRow || editingRow) return;
+    if (!selectedRow) return;
     window.location.href = "products.php?edit=" + selectedRow.dataset.productId;
-});
-
-// QUICK EDIT STOCK/PRICE IN THE TABLE
-quickEditButton.addEventListener("click", function() {
-    if (!selectedRow || editingRow) return;
-
-    editingRow = selectedRow;
-
-    const inputs = editingRow.querySelectorAll(
-        'input[name="inventory_stock"], input[name="inventory_price"]'
-    );
-
-    inputs.forEach(input => {
-        input.disabled = false;
-        input.classList.remove("bg-gray-100");
-        input.classList.add("bg-white", "border-green-500");
-    });
-
-    const saveButton = editingRow.querySelector(".save-inventory-button");
-    const editMessage = editingRow.querySelector(".edit-row-message");
-
-    saveButton.classList.remove("hidden");
-    if (editMessage) {
-        editMessage.classList.add("hidden");
-    }
-
-    selectionMessage.textContent =
-        "Editing stock/price for Product #" + editingRow.dataset.productId +
-        ". Click Save Stock/Price when done.";
-
-    editButton.disabled = true;
-    quickEditButton.disabled = true;
-    deleteButton.disabled = true;
 });
 
 // DELETE SELECTED PRODUCT (modal confirmation instead of native confirm)
 deleteButton.addEventListener("click", function() {
-    if (!selectedRow || editingRow) return;
+    if (!selectedRow) return;
 
     const productId = selectedRow.dataset.productId;
     const productName = selectedRow.dataset.productName || ("Product #" + productId);
