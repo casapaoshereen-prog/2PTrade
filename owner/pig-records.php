@@ -43,6 +43,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["add_purchase"])) {
         $purchaseDateObject->format('Y-m-d') !== $purchaseDate
     ) {
         $error = "Please enter a valid purchase date.";
+    } elseif (!preg_match('/^09[0-9]{9}$/', $contactNumber)) {
+        $error = "Please enter an 11-digit mobile number (09XXXXXXXXX). Numbers only.";
     } else {
         try {
             $stmt = $pdo->prepare("
@@ -294,9 +296,16 @@ $ownerName = $_SESSION["name"] ?? "Owner";
                                 id="contact_number"
                                 type="text"
                                 name="contact_number"
+                                inputmode="numeric"
+                                autocomplete="tel"
+                                maxlength="11"
+                                minlength="11"
+                                pattern="09[0-9]{9}"
+                                title="Numbers only. Enter 11 digits starting with 09 (09XXXXXXXXX)."
+                                oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,11)"
                                 required
                                 class="w-full rounded-lg border border-gray-300 px-3 py-2.5 outline-none focus:border-gray-500 focus:ring-2 focus:ring-gray-200"
-                                placeholder="Enter contact number"
+                                placeholder="09XXXXXXXXX"
                             >
                         </div>
 

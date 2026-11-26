@@ -639,10 +639,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
                         id="contact_number"
                         placeholder="09XXXXXXXXX"
                         inputmode="numeric"
+                        autocomplete="tel"
                         maxlength="11"
                         minlength="11"
                         pattern="09[0-9]{9}"
-                        title="Enter an 11-digit mobile number starting with 09."
+                        title="Numbers only. Enter 11 digits starting with 09 (09XXXXXXXXX)."
+                        oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,11)"
                         required
                         class="w-full rounded-lg border border-gray-300 p-3"
                     >
