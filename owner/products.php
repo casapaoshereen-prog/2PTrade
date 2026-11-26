@@ -381,6 +381,11 @@ $showAddForm = is_string($addParam) && $addParam === "1";
                         Edit Meat/Cut
                     </button>
 
+                    <button type="button" id="quickEditButton" disabled
+                            class="rounded-lg border border-gray-300 px-4 py-3 text-sm font-semibold text-gray-400 disabled:cursor-not-allowed">
+                        Quick Stock/Price
+                    </button>
+
                     <button type="button" id="deleteSelectedButton" disabled
                             class="rounded-lg border border-red-200 px-4 py-3 text-sm font-semibold text-gray-400 disabled:cursor-not-allowed">
                         Delete Meat/Cut
@@ -646,7 +651,7 @@ $showAddForm = is_string($addParam) && $addParam === "1";
 
             <div class="border-t border-gray-200 bg-gray-50 px-5 py-3">
                 <p class="text-xs text-gray-500">
-                    Tip: Edit the stock and price fields, then click Save Stock/Price for that product.
+                    Tip: Use “Edit Meat/Cut” to change the category, product name, or description. Use “Quick Stock/Price” to update stock and price in the table.
                 </p>
             </div>
         </section>
@@ -661,6 +666,7 @@ const sidebar = document.getElementById("sidebar");
 const overlay = document.getElementById("sidebarOverlay");
 
 const editButton = document.getElementById("editSelectedButton");
+const quickEditButton = document.getElementById("quickEditButton");
 const deleteButton = document.getElementById("deleteSelectedButton");
 const deleteForm = document.getElementById("deleteSelectedForm");
 const deleteIdInput = document.getElementById("selectedDeleteId");
@@ -724,10 +730,14 @@ document.querySelectorAll("[data-product-row]").forEach(row => {
         );
 
         editButton.disabled = false;
+        quickEditButton.disabled = false;
         deleteButton.disabled = false;
 
         editButton.classList.remove("text-gray-400");
         editButton.classList.add("text-green-700", "hover:bg-green-50");
+
+        quickEditButton.classList.remove("text-gray-400");
+        quickEditButton.classList.add("text-green-700", "hover:bg-green-50");
 
         deleteButton.classList.remove("text-gray-400");
         deleteButton.classList.add("text-red-600", "hover:bg-red-50");
@@ -737,11 +747,15 @@ document.querySelectorAll("[data-product-row]").forEach(row => {
     });
 });
 
-// EDIT SELECTED PRODUCT
+// EDIT FULL PRODUCT DETAILS (category, meat/cut name, description, etc.)
 editButton.addEventListener("click", function() {
-    if (!selectedRow) return;
+    if (!selectedRow || editingRow) return;
+    window.location.href = "products.php?edit=" + selectedRow.dataset.productId;
+});
 
-    if (editingRow) return;
+// QUICK EDIT STOCK/PRICE IN THE TABLE
+quickEditButton.addEventListener("click", function() {
+    if (!selectedRow || editingRow) return;
 
     editingRow = selectedRow;
 
@@ -764,10 +778,11 @@ editButton.addEventListener("click", function() {
     }
 
     selectionMessage.textContent =
-        "Editing Product #" + editingRow.dataset.productId +
-        ". Update its stock or price, then click Save Stock/Price.";
+        "Editing stock/price for Product #" + editingRow.dataset.productId +
+        ". Click Save Stock/Price when done.";
 
     editButton.disabled = true;
+    quickEditButton.disabled = true;
     deleteButton.disabled = true;
 });
 
