@@ -6,26 +6,224 @@
   <meta name="theme-color" content="#008f65">
   <title>2PTrade - Offline</title>
   <style>
-    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;
-    padding:24px;background:#f0fdf4;color:#12372b;font-family:Arial,sans-serif}
-    main{max-width:440px;text-align:center;background:#fff;padding:32px;border-radius:20px;
-    box-shadow:0 12px 35px rgba(0,70,45,.12)}
-    img{width:96px;height:96px;object-fit:contain;border-radius:18px}
-    h1{margin:18px 0 8px;color:#007c5a}p{line-height:1.6;color:#52645d}
-    button{border:0;border-radius:10px;background:#008f65;color:#fff;padding:12px 20px;
-    font-weight:700;cursor:pointer}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;background:#f0fdf4;color:#12372b;
+      font-family:Arial,sans-serif;padding:20px 14px 70px}
+    main{max-width:620px;margin:0 auto;background:#fff;padding:24px;border-radius:18px;
+      box-shadow:0 12px 35px rgba(0,70,45,.12)}
+    header{text-align:center}
+    img{width:88px;height:88px;object-fit:contain;border-radius:16px}
+    h1{margin:12px 0 4px;color:#007c5a;font-size:24px}
+    h2{font-size:16px;margin:24px 0 10px;color:#007c5a}
+    p{line-height:1.55;color:#52645d;font-size:14px}
+    label{display:block;font-weight:700;font-size:13px;margin:14px 0 6px}
+    input,select,textarea,button{font:inherit}
+    input,select,textarea{width:100%;padding:11px;border:1px solid #cbd5d1;border-radius:9px;
+      background:#fff;color:#12372b}
+    textarea{min-height:82px;resize:vertical}
+    button{margin-top:16px;border:0;border-radius:9px;background:#008f65;color:#fff;
+      padding:12px 18px;font-weight:700;cursor:pointer;width:100%}
+    button.secondary{background:#fff;color:#008f65;border:1px solid #008f65;margin-top:8px}
+    .notice{background:#ecfdf5;border:1px solid #a7f3d0;padding:10px 12px;border-radius:10px;
+      font-size:13px;color:#065f46}
+    .row{display:flex;gap:10px}.row>div{flex:1}
+    #status{margin-top:12px;font-size:13px;font-weight:700;color:#007c5a}
+    .product{padding:10px;border-bottom:1px solid #e5e7eb;font-size:14px}
   </style>
 </head>
 <body>
   <main>
-    <img src="./uploads/logo-2ptrade.jpg" alt="2PTrade logo">
-    <h1>You are offline</h1>
-    <p>Hindi maabot ang 2PTrade server. Kung nasa LAN ka, siguraduhing naka-on ang main computer, tumatakbo ang Apache at MySQL (Laragon), at nakakonekta ka sa parehong Wi-Fi network. Hindi kailangan ng internet para gumana ang system sa LAN.</p>
-    <button type="button" onclick="location.reload()">Try again</button>
+    <header>
+      <img src="./uploads/logo-2ptrade.jpg" alt="2PTrade logo">
+      <h1>2PTrade</h1>
+      <p>Offline mode — naka-cache ang app. Ang mga order ay naka-queue at awtomatikong ipapadala pag bumalik ang koneksyon.</p>
+    </header>
+
+    <div id="notice" class="notice">Hinihintay ang app shell...</div>
+
+    <h2>Mga available na produkto (cached)</h2>
+    <div id="catalog"><p>Nilo-load ang catalog...</p></div>
+
+    <h2>Order offline (Cash on Delivery)</h2>
+    <form id="offline-order-form">
+      <label for="product">Produkto</label>
+      <select id="product" name="product_id" required></select>
+
+      <div class="row">
+        <div>
+          <label for="quantity">Quantity</label>
+          <input id="quantity" name="quantity" type="number" min="0.01" step="0.01" value="1" required>
+        </div>
+        <div>
+          <label for="contact">Contact (11 digits)</label>
+          <input id="contact" name="contact_number" type="text" inputmode="numeric"
+                 maxlength="11" pattern="09[0-9]{9}" placeholder="09XXXXXXXXX"
+                 oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,11)" required>
+        </div>
+      </div>
+
+      <label for="address">Delivery address</label>
+      <textarea id="address" name="delivery_address" maxlength="1000" required></textarea>
+
+      <button type="submit">Queue order</button>
+      <button type="button" class="secondary" id="sync-button">Sync now</button>
+    </form>
+
+    <div id="status"></div>
   </main>
+
   <script>
-    // Auto-reload once the browser comes back online.
-    window.addEventListener('online', function () { location.reload(); });
+  (function () {
+    'use strict';
+
+    var notice = document.getElementById('notice');
+    var statusEl = document.getElementById('status');
+    var catalogEl = document.getElementById('catalog');
+    var productSelect = document.getElementById('product');
+    var form = document.getElementById('offline-order-form');
+
+    function baseUrl(reg) {
+      return new URL(reg.scope, location.href).href;
+    }
+
+    function loadScript(src, done) {
+      var s = document.createElement('script');
+      s.src = src;
+      s.onload = done;
+      s.onerror = done;
+      document.head.appendChild(s);
+    }
+
+    function newKey() {
+      if (window.crypto && crypto.randomUUID) {
+        return crypto.randomUUID();
+      }
+      return 'o' + Date.now() + '-' + Math.random().toString(36).slice(2, 12);
+    }
+
+    function updateQueueCount() {
+      if (!window.PTOfflineQueue) return;
+      window.PTOfflineQueue.count().then(function (n) {
+        notice.textContent = n > 0
+          ? 'May ' + n + ' na naka-queue na order. Awtomatikong ise-sync pag bumalik ang koneksyon.'
+          : 'Offline mode. Walang naka-queue na order sa ngayon.';
+      }).catch(function () {});
+    }
+
+    function renderCatalog(base) {
+      fetch(new URL('api/catalog.php', base).href, { cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (!data.ok || !data.products || !data.products.length) {
+            catalogEl.textContent = 'Walang naka-cache na produkto. Magbukas muna online kahit isang beses.';
+            return;
+          }
+
+          catalogEl.innerHTML = '';
+          data.products.forEach(function (p) {
+            var option = document.createElement('option');
+            option.value = p.id;
+            option.textContent = p.name + ' — ₱' + p.price + '/' + p.unit +
+              ' (' + p.stock + ' ' + p.unit + ')';
+            productSelect.appendChild(option);
+
+            var div = document.createElement('div');
+            div.className = 'product';
+            div.textContent = p.category + ' · ' + p.name + ' · ₱' + p.price + '/' + p.unit;
+            catalogEl.appendChild(div);
+          });
+        })
+        .catch(function () {
+          catalogEl.textContent = 'Hindi mabasa ang cached catalog. Subukan ulit pag online.';
+        });
+    }
+
+    function bindForm(base) {
+      window.addEventListener('pt:queue-change', updateQueueCount);
+      window.addEventListener('online', function () {
+        window.PTOfflineQueue.flush();
+      });
+
+      form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        statusEl.textContent = '';
+
+        if (navigator.onLine) {
+          statusEl.textContent = 'Online ka na. Mag-order sa normal na checkout page.';
+          return;
+        }
+
+        var contact = document.getElementById('contact').value.trim();
+        if (!/^09[0-9]{9}$/.test(contact)) {
+          statusEl.textContent = 'Contact number ay dapat 11 digits na nagsisimula sa 09.';
+          return;
+        }
+
+        var payload = {
+          idempotency_key: newKey(),
+          delivery_address: document.getElementById('address').value.trim(),
+          contact_number: contact,
+          payment_method: 'Cash on Delivery',
+          items: [{
+            product_id: parseInt(productSelect.value, 10),
+            quantity: parseFloat(document.getElementById('quantity').value)
+          }]
+        };
+
+        if (!payload.delivery_address || !payload.items[0].product_id ||
+            !(payload.items[0].quantity > 0)) {
+          statusEl.textContent = 'Pakikumpleto ang lahat ng fields.';
+          return;
+        }
+
+        window.PTOfflineQueue.enqueue({ kind: 'order', payload: payload })
+          .then(function () {
+            statusEl.textContent = 'Na-queue ang order. Ise-sync automatic pag bumalik ang koneksyon.';
+            form.reset();
+            document.getElementById('quantity').value = '1';
+            updateQueueCount();
+          })
+          .catch(function () {
+            statusEl.textContent = 'Hindi ma-save ang order sa device. Subukan ulit.';
+          });
+      });
+
+      document.getElementById('sync-button').addEventListener('click', function () {
+        if (!navigator.onLine) {
+          statusEl.textContent = 'Offline pa rin. Hintayin ang koneksyon.';
+          return;
+        }
+        statusEl.textContent = 'Sine-sync ang mga naka-queue na order...';
+        window.PTOfflineQueue.flush();
+      });
+
+      updateQueueCount();
+    }
+
+    var ready = navigator.serviceWorker && navigator.serviceWorker.ready
+      ? navigator.serviceWorker.ready
+      : Promise.reject(new Error('No service worker'));
+
+    ready.then(function (reg) {
+      var base = baseUrl(reg);
+
+      var baseTag = document.createElement('base');
+      baseTag.href = base;
+      document.head.insertBefore(baseTag, document.head.firstChild);
+
+      window.PT_OFFLINE_ORDER_URL = new URL('api/offline-order.php', base).href;
+
+      loadScript(new URL('js/offline-queue.js', base).href, function () {
+        loadScript(new URL('js/offline-banner.js', base).href, function () {
+          notice.textContent = 'Offline mode. Ang mga order ay naka-queue at ise-sync pag online.';
+          renderCatalog(base);
+          bindForm(base);
+        });
+      });
+    }).catch(function () {
+      notice.textContent = 'Hindi mabasa ang app shell. Subukan i-refresh pag online.';
+    });
+  }());
   </script>
 </body>
 </html>
