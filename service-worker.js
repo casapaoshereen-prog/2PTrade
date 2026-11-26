@@ -2,14 +2,20 @@
 // asset URLs from that scope. This works at a domain root (Render), in a
 // subfolder (Laragon /2ptrade1/), and behind a tunnel.
 const APP_BASE = new URL(self.registration.scope || self.location.href).pathname;
-const CACHE_NAME = '2ptrade-pwa-v9';
+const CACHE_NAME = '2ptrade-pwa-v10';
 const APP_PREFIX = '2ptrade-';
 
-const OFFLINE_URL = APP_BASE + 'offline.html';
+const LOGIN_URL = APP_BASE + 'login.php';
 
-// Only public static files are cached.
-// Do not add PHP pages, customer records, or authenticated responses.
+// The public shell is cached here. Authenticated pages are cached on demand
+// the first time they are opened online, then served from cache when offline.
+const PAGES_TO_PRECACHE = [
+    APP_BASE + 'owner/dashboard.php',
+    APP_BASE + 'customer/home.php'
+];
+
 const STATIC_ASSETS = [
+    LOGIN_URL,
     APP_BASE + 'css/output.css',
     APP_BASE + 'js/pwa-register.js',
     APP_BASE + 'js/connectivity.js',
@@ -27,14 +33,19 @@ self.addEventListener('install', (event) => {
     event.waitUntil((async () => {
         const cache = await caches.open(CACHE_NAME);
 
-        // The offline page is required.
-        await cache.add(OFFLINE_URL);
-
-        // Cache other assets individually.
         // A missing optional asset will not stop installation.
         await Promise.allSettled(
             STATIC_ASSETS.map(asset => cache.add(asset))
         );
+
+        // Cache the dashboard/home only when the browser has a live session
+        // at install/update time. A redirect to login is not stored here.
+        await Promise.allSettled(PAGES_TO_PRECACHE.map(async (page) => {
+            const response = await fetch(page, { credentials: 'same-origin' });
+            if (response.ok && response.url === new URL(page, self.registration.scope).href) {
+                await cache.put(page, response.clone());
+            }
+        }));
 
         await self.skipWaiting();
     })());
@@ -126,7 +137,6 @@ self.addEventListener('message', (event) => {
     if (event.data && event.data.type === 'PT_SKIP_WAITING') {
         self.skipWaiting();
     }
-
 });
 
 // FETCH
@@ -143,25 +153,38 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // PHP navigation: network first.
-    // Never cache authenticated PHP pages.
+    // App pages: network first, then the last successfully opened copy.
+    // This keeps login, dashboard, home and the sidebar usable offline.
     if (request.mode === 'navigate') {
         event.respondWith((async () => {
-            try {
-                return await fetch(request);
-            } catch (error) {
-                const cache = await caches.open(CACHE_NAME);
-                const offlinePage = await cache.match(OFFLINE_URL);
+            const cache = await caches.open(CACHE_NAME);
 
-                return offlinePage || new Response(
-                    '2PTrade is offline. Please check your connection.',
-                    {
-                        status: 503,
-                        headers: {
-                            'Content-Type': 'text/plain'
-                        }
-                    }
-                );
+            try {
+                const response = await fetch(request);
+
+                // Only store a real page response, never a redirect result.
+                if (
+                    response.ok &&
+                    response.type === 'basic' &&
+                    response.url === request.url
+                ) {
+                    await cache.put(request, response.clone());
+                }
+
+                return response;
+            } catch (error) {
+                const cached = await cache.match(request);
+                if (cached) return cached;
+
+                // If an authenticated page has not been opened yet, go back
+                // to the cached login screen instead of a special offline page.
+                const login = await cache.match(LOGIN_URL);
+                if (login) return login;
+
+                return new Response('2PTrade is unavailable.', {
+                    status: 503,
+                    headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+                });
             }
         })());
 

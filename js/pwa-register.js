@@ -25,8 +25,8 @@
     window.addEventListener('load', function () {
         navigator.serviceWorker.register(workerUrl, {
             scope: appRoot.href,
-            // Always check the network for a newer worker. This prevents an
-            // installed PWA from staying on an old cached offline.html.
+            // Always check the network for a newer worker so an installed PWA
+            // does not stay on an old cached app shell.
             updateViaCache: 'none'
         })
             .then(function (registration) {

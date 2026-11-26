@@ -179,12 +179,12 @@ Pwede rin, **pero hindi ito gagana kapag nawala ang internet** — ang PWA ay ma
 
 ## 5. Ano ang mangyayari kapag offline? (Installed PWA)
 
-Walang queue screen, queue count, offline banner, o **Sync now** button. Para sa user, pareho ang itsura at buttons sa online: makakapag-log in, makakapag-browse, at makakapag-place ng order/message/product. Ang pagkakaiba lang ay **hindi isinusulat sa database ang mga bagong aksyon hangga't walang tunay na internet**.
+Walang hiwalay na offline page, queue screen, queue count, offline banner, o **Sync now** button. Ang login, dashboard, home, sidebar, at mga button ay **parehong app pages** na naka-cache. Para sa user, pareho ang itsura sa online: makakapag-log in, makakapasok sa dashboard/home, makakapag-browse, at makakapag-place ng order/message/product. Ang pagkakaiba lang ay **hindi isinusulat sa database ang mga bagong aksyon hangga't walang tunay na internet**.
 
 | Sitwasyon | Resulta |
 |---|---|
 | Nawala ang internet, buhay ang main PC at LAN | Makakapag-log in at makakapag-browse sa LAN IP / installed PWA. Pero kahit maabot ang local database, **hindi agad nase-save** ang bagong order, message, o product. |
-| Nawala ang internet, walang server na maabot (hal. naka-install mula sa Render) | Mabubukas ang normal-looking cached app shell (`offline.html`): logo, product list, at **Place Order** form. Walang offline banner o queue status. |
+| Nawala ang internet, walang server na maabot (hal. naka-install mula sa Render) | Mabubukas ang **cached login page**. Pag-log in, mabubukas ang cached **dashboard** o **home** kasama ang sidebar—hindi hiwalay na offline screen. |
 | Nag-order / nag-message / nag-add ng product habang offline | Para sa user, natuloy ang aksyon. Sa likod, **lihim na itinago sa IndexedDB outbox** ng device. Hindi ito makikita ni owner sa system/database hangga't hindi bumabalik ang internet. |
 | Bumalik ang koneksyon | Awtomatikong ire-replay ang outbox via **Background Sync** o `online`/connectivity event. Kukunin muna ang bagong CSRF token; kung expired ang session, mananatili ang outbox hangga't hindi nag-log in ulit. May push alert ang owner. |
 | Owner nag-set ng order sa **Ready** | Makakatanggap ng Web Push ang buyer **kahit sarado ang app** (subscription nasa server, hindi depende sa bukas na tab). |
@@ -193,7 +193,7 @@ Walang queue screen, queue count, offline banner, o **Sync now** button. Para sa
 
 **Workflow ng order:** `Pending → Confirmed → Processing → Ready → Delivered` (sa database, ang Delivered ay `Completed`). Pwede ring i-cancel hanggang hindi pa Delivered; ang active order na naka-cancel ay ibabalik ang stock.
 
-**Ano ang naka-cache:** app shell, CSS/JS, icons, logo, at public catalog (`api/catalog.php`). Ang authenticated PHP pages (login, dashboard, checkout, orders) ay **hindi** naka-cache dahil sa session at CSRF token — stale/wrong data at security issue ang mangyayari. Ang server pa rin ang nag-compute ng presyo at stock pag nag-replay ng offline order.
+**Ano ang naka-cache:** login page, CSS/JS, icons, logo, at public catalog (`api/catalog.php`). Ang dashboard, home, at ibang app pages ay **naka-cache pag binuksan online** at muling isiniserve kapag offline. Dahil dito, gamitin ang PWA sa personal device; ang naka-cache na page ay snapshot ng huling online session. Ang server pa rin ang nag-compute ng presyo at stock pag nag-replay ng offline order.
 
 ### Web Push setup (owner + buyer notifications)
 
@@ -210,6 +210,7 @@ Walang queue screen, queue count, offline banner, o **Sync now** button. Para sa
 
 ### Limitasyon
 
+- Ang **offline login** ay hindi nakakapag-verify ng password sa database; ginagamit ang huling online role para buksan ang cached dashboard/home. Kailangan mag-login ulit online para ma-verify ang account at ma-replay ang mga action.
 - Kung **GCash** ang pipiliin habang offline, ang order ay itinatala muna bilang **Cash on Delivery**; kailangan ang tunay na internet para ma-upload ang payment proof.
 - Ang **pag-edit** ng product ay nangangailangan ng koneksyon; ang **pag-add** lang ang itinatago sa device kapag offline.
 - Ang **Background Sync** ay hindi suportado sa iOS Safari; doon ginagamit ang `online`/connectivity event at automatic replay tuwing bubuksan ang app. Kailangan ang iOS 16.4+ at *Add to Home Screen* para sa Web Push.
