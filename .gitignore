@@ -5,8 +5,8 @@
 !.env.example
 
 # Dependencies
-vendor/
 node_modules/
+# vendor/ is committed so deployments work without a Composer build step.
 
 # Logs and temporary files
 *.log
@@ -16,6 +16,8 @@ temp/
 # Database backups
 *.sql
 *.sql.zip
+!database/schema.sql
+!database/pwa-upgrade.sql
 database-backups/
 backups/
 

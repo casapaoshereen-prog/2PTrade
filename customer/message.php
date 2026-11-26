@@ -229,7 +229,7 @@ $customerName = $_SESSION["name"] ?? "Customer";
             Send a Message
         </h2>
 
-        <form method="POST" class="space-y-4">
+        <form method="POST" id="sendMessageForm" class="space-y-4">
             <input
             type="hidden"
             name="csrf_token"
@@ -356,6 +356,53 @@ $customerName = $_SESSION["name"] ?? "Customer";
             closeSidebar();
         }
     });
+
+    // OFFLINE: queue the message on this device and replay it when online.
+    (function () {
+        var form = document.getElementById("sendMessageForm");
+        if (!form) return;
+
+        var statusEl = document.createElement("p");
+        statusEl.className = "mt-3 text-sm font-semibold text-green-700";
+        form.appendChild(statusEl);
+
+        function queueKey() {
+            if (window.crypto && crypto.randomUUID) {
+                return crypto.randomUUID();
+            }
+            return "m" + Date.now() + "-" + Math.random().toString(36).slice(2, 12);
+        }
+
+        form.addEventListener("submit", function (event) {
+            if (navigator.onLine || !window.PTOfflineQueue) {
+                return;
+            }
+
+            event.preventDefault();
+            statusEl.textContent = "";
+
+            var text = form.elements.message.value.trim();
+            if (text === "") {
+                statusEl.textContent = "Please enter a message first.";
+                return;
+            }
+
+            window.PTOfflineQueue.enqueue({
+                kind: "message",
+                payload: {
+                    idempotency_key: queueKey(),
+                    message: text
+                }
+            }).then(function () {
+                statusEl.textContent =
+                    "Message naka-queue sa device. Isi-sync pag bumalik ang koneksyon.";
+                form.reset();
+            }).catch(function () {
+                statusEl.textContent =
+                    "Hindi ma-save ang message sa device. Subukan ulit.";
+            });
+        });
+    }());
 
     lucide.createIcons();
 </script>

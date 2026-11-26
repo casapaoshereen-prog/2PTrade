@@ -13,6 +13,7 @@ function normalize_order_status(string $status): ?string
         'Pending' => 'Pending',
         'Confirmed' => 'Confirmed',
         'Processing' => 'Processing',
+        'Ready' => 'Ready',
         'Delivered' => 'Completed',
         'Completed' => 'Completed',
         'Cancelled' => 'Cancelled',
@@ -26,7 +27,8 @@ function allowed_order_transitions(): array
     return [
         'Pending' => ['Confirmed', 'Cancelled'],
         'Confirmed' => ['Processing', 'Cancelled'],
-        'Processing' => ['Completed', 'Cancelled'],
+        'Processing' => ['Ready', 'Cancelled'],
+        'Ready' => ['Completed', 'Cancelled'],
         'Completed' => [],
         'Cancelled' => [],
     ];
@@ -56,7 +58,7 @@ function can_transition_order(string $current, string $target): bool
 function restocks_inventory(string $current, string $target): bool
 {
     return $target === 'Cancelled' &&
-        in_array($current, ['Pending', 'Confirmed', 'Processing'], true);
+        in_array($current, ['Pending', 'Confirmed', 'Processing', 'Ready'], true);
 }
 
 /** A product is sellable only while its remaining stock is above zero. */

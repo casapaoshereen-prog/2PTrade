@@ -7,10 +7,6 @@
 (function () {
     'use strict';
 
-    if (!('serviceWorker' in navigator)) {
-        return;
-    }
-
     var script = document.currentScript || document.querySelector('script[src*="pwa-register.js"]');
     var scriptUrl = script && script.src
         ? script.src
@@ -18,6 +14,12 @@
 
     // This file lives in <app>/js/, while the worker lives in <app>/.
     var appRoot = new URL('../', scriptUrl);
+    window.PT_APP_BASE = appRoot.href;
+
+    if (!('serviceWorker' in navigator)) {
+        return;
+    }
+
     var workerUrl = new URL('service-worker.js', appRoot).href;
 
     window.addEventListener('load', function () {

@@ -2,7 +2,7 @@
 // asset URLs from that scope. This works at a domain root (Render), in a
 // subfolder (Laragon /2ptrade1/), and behind a tunnel.
 const APP_BASE = new URL(self.registration.scope || self.location.href).pathname;
-const CACHE_NAME = '2ptrade-pwa-v6';
+const CACHE_NAME = '2ptrade-pwa-v7';
 const APP_PREFIX = '2ptrade-';
 
 const OFFLINE_URL = APP_BASE + 'offline.html';
@@ -14,6 +14,7 @@ const STATIC_ASSETS = [
     APP_BASE + 'js/pwa-register.js',
     APP_BASE + 'js/offline-queue.js',
     APP_BASE + 'js/offline-banner.js',
+    APP_BASE + 'js/push.js',
     APP_BASE + 'api/catalog.php',
     APP_BASE + 'pwa-icons/icon-192.png',
     APP_BASE + 'pwa-icons/icon-512.png',
@@ -55,6 +56,54 @@ self.addEventListener('activate', (event) => {
         );
 
         await self.clients.claim();
+    })());
+});
+
+// WEB PUSH
+self.addEventListener('push', (event) => {
+    let data = {};
+    try {
+        data = event.data ? event.data.json() : {};
+    } catch (error) {
+        data = { body: event.data ? event.data.text() : '' };
+    }
+
+    const title = data.title || '2PTrade';
+    const options = {
+        body: data.body || '',
+        tag: data.tag || '2ptrade',
+        icon: new URL('pwa-icons/icon-192.png', self.registration.scope).href,
+        badge: new URL('pwa-icons/icon-192.png', self.registration.scope).href,
+        data: { url: data.url || new URL('login.php', self.registration.scope).href }
+    };
+
+    event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+
+    const rawTarget = (event.notification.data && event.notification.data.url)
+        || 'login.php';
+    const target = new URL(rawTarget, self.registration.scope).href;
+
+    event.waitUntil((async () => {
+        const clients = await self.clients.matchAll({
+            type: 'window',
+            includeUncontrolled: true
+        });
+
+        for (const client of clients) {
+            if (new URL(client.url).origin === self.location.origin) {
+                await client.focus();
+                if ('navigate' in client) {
+                    await client.navigate(target);
+                }
+                return;
+            }
+        }
+
+        await self.clients.openWindow(target);
     })());
 });
 

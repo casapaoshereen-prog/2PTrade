@@ -38,11 +38,11 @@
         banner.style.display = 'block';
         if (!online) {
             banner.textContent = count > 0
-                ? 'Offline — ' + count + ' order naka-queue. Mag-sync automatic pag bumalik ang koneksyon.'
+                ? 'Offline — ' + count + ' aksyon naka-queue (order/message/product). Mag-sync automatic pag bumalik ang koneksyon.'
                 : 'Offline — gumagamit ka ng naka-cache na 2PTrade.';
         } else {
             banner.textContent = count > 0
-                ? 'Syncing ' + count + ' na naka-queue na order...'
+                ? 'Syncing ' + count + ' na naka-queue na aksyon...'
                 : '';
         }
     }

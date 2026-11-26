@@ -10,6 +10,7 @@ require_once __DIR__ . '/../config/bootstrap.php';
 require_role(['customer']);
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../src/inventory.php';
+require_once __DIR__ . '/../src/push.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -172,6 +173,13 @@ try {
     audit_log('offline_order_replayed', [
         'order_id' => $orderId,
         'total' => $total,
+    ]);
+
+    notify_all_owners($pdo, [
+        'title' => 'New 2PTrade order',
+        'body' => 'Order #' . $orderId . ' was sent from an offline device. Total: ₱' . number_format($total, 2),
+        'url' => 'owner/orders.php',
+        'tag' => '2ptrade-order-' . $orderId,
     ]);
 
     json_out(['ok' => true, 'order_id' => $orderId]);

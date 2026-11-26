@@ -440,7 +440,8 @@ $showAddForm = is_string($addParam) && $addParam === "1";
                     </p>
                 </div>
 
-                <form method="POST" action="<?= $editProduct ? "products.php?edit=" . (int)$editProduct["id"] : "products.php?add=1" ?>"
+                <form method="POST" id="productForm"
+                      action="<?= $editProduct ? "products.php?edit=" . (int)$editProduct["id"] : "products.php?add=1" ?>"
                       class="grid grid-cols-1 gap-5 p-5 sm:grid-cols-2">
                     <?= csrf_field() ?>
 
@@ -760,6 +761,69 @@ deleteButton.addEventListener("click", function() {
         }
     });
 });
+
+// OFFLINE: queue new products on this device and replay them when online.
+(function () {
+    var form = document.getElementById("productForm");
+    if (!form) return;
+
+    var statusEl = document.createElement("p");
+    statusEl.className = "mt-3 text-sm font-semibold text-green-700";
+    form.appendChild(statusEl);
+
+    function queueKey() {
+        if (window.crypto && crypto.randomUUID) {
+            return crypto.randomUUID();
+        }
+        return "p" + Date.now() + "-" + Math.random().toString(36).slice(2, 12);
+    }
+
+    form.addEventListener("submit", function (event) {
+        if (navigator.onLine || !window.PTOfflineQueue) {
+            return;
+        }
+
+        event.preventDefault();
+        statusEl.textContent = "";
+
+        if (form.querySelector('[name="update_product"]')) {
+            statusEl.textContent =
+                "Editing a product needs a connection. Please try again when online.";
+            return;
+        }
+
+        var payload = {
+            idempotency_key: queueKey(),
+            category: form.elements.category.value,
+            name: form.elements.name.value.trim(),
+            description: form.elements.description.value.trim(),
+            price: form.elements.price.value,
+            stock: form.elements.stock.value,
+            unit: form.elements.unit.value
+        };
+
+        if (
+            payload.name === "" || payload.price === "" ||
+            payload.stock === "" || payload.category === "" ||
+            payload.unit === ""
+        ) {
+            statusEl.textContent = "Please complete all required fields.";
+            return;
+        }
+
+        window.PTOfflineQueue.enqueue({
+            kind: "product",
+            payload: payload
+        }).then(function () {
+            statusEl.textContent =
+                "Product naka-queue sa device. Isi-sync pag bumalik ang koneksyon.";
+            form.reset();
+        }).catch(function () {
+            statusEl.textContent =
+                "Hindi ma-save ang product sa device. Subukan ulit.";
+        });
+    });
+}());
 </script>
 
 <?= pt_modal_scripts('../') ?>

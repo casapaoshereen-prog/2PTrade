@@ -14,9 +14,18 @@
     var dbPromise = null;
     var flushing = false;
 
-    function endpoint() {
-        var configured = window.PT_OFFLINE_ORDER_URL || 'api/offline-order.php';
-        return new URL(configured, document.baseURI).href;
+    var ENDPOINTS = {
+        order: 'api/offline-order.php',
+        message: 'api/offline-message.php',
+        product: 'api/offline-product.php'
+    };
+
+    function endpoint(kind) {
+        var configured = (kind === 'order' && window.PT_OFFLINE_ORDER_URL)
+            ? window.PT_OFFLINE_ORDER_URL
+            : ENDPOINTS[kind || 'order'];
+        var base = window.PT_APP_BASE || document.baseURI;
+        return new URL(configured, base).href;
     }
 
     function openDb() {
@@ -140,11 +149,12 @@
 
                 entries.forEach(function (entry) {
                     chain = chain.then(function () {
-                        if (entry.kind !== 'order') {
+                        var url = endpoint(entry.kind);
+                        if (!ENDPOINTS[entry.kind]) {
                             return null;
                         }
 
-                        return fetch(endpoint(), {
+                        return fetch(url, {
                             method: 'GET',
                             credentials: 'same-origin',
                             cache: 'no-store'
@@ -166,7 +176,7 @@
                                     csrf_token: info.csrf_token
                                 });
 
-                                return fetch(endpoint(), {
+                                return fetch(url, {
                                     method: 'POST',
                                     credentials: 'same-origin',
                                     headers: { 'Content-Type': 'application/json' },
@@ -181,7 +191,7 @@
                                     });
                                 }
 
-                                entry.error = response.error || 'Server rejected this order.';
+                                entry.error = response.error || 'Server rejected this action.';
                                 entry.status = 'failed';
                                 result.failed += 1;
                                 return api.update(entry);

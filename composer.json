@@ -1,0 +1,7 @@
+{
+    "require": {
+        "minishlink/web-push": "11.0",
+        "php-http/curl-client": "2.3",
+        "nyholm/psr7": "1.8"
+    }
+}

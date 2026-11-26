@@ -4,6 +4,7 @@ require_role(['owner']);
 verify_csrf_request();
 
 require_once __DIR__ . "/../config/database.php";
+require_once __DIR__ . "/../src/push.php";
 
 $message = "";
 $messageType = "success";
@@ -35,7 +36,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["update_status"])) {
                 $pdo->beginTransaction();
 
                 $stmt = $pdo->prepare("
-                    SELECT status
+                    SELECT status, customer_id
                     FROM orders
                     WHERE id = ?
                     FOR UPDATE
@@ -92,6 +93,15 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["update_status"])) {
                     'from' => $currentStatus,
                     'to' => $databaseStatus,
                 ]);
+
+                if ($databaseStatus === 'Ready' && $currentStatus !== 'Ready') {
+                    send_push_to_user($pdo, (int) $order["customer_id"], [
+                        'title' => 'Your 2PTrade order is Ready',
+                        'body' => 'Order #' . (int) $orderId . ' is ready. Tap to view your orders.',
+                        'url' => 'customer/home.php',
+                        'tag' => '2ptrade-ready-' . (int) $orderId,
+                    ]);
+                }
 
                 $message = "Order status updated successfully.";
 
@@ -407,6 +417,7 @@ foreach ($orders as $order) {
                                 "Pending" => "bg-yellow-100 text-yellow-800",
                                 "Confirmed" => "bg-blue-100 text-blue-800",
                                 "Processing" => "bg-purple-100 text-purple-800",
+                                "Ready" => "bg-emerald-100 text-emerald-800",
                                 "Delivered" => "bg-green-100 text-green-800",
                                 "Cancelled" => "bg-red-100 text-red-800",
                                 default => "bg-gray-100 text-gray-700"
@@ -555,6 +566,7 @@ foreach ($orders as $order) {
                                                     "Pending",
                                                     "Confirmed",
                                                     "Processing",
+                                                    "Ready",
                                                     "Delivered",
                                                     "Cancelled"
                                                 ];

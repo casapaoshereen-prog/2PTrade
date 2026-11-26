@@ -177,17 +177,40 @@ Pwede rin, **pero hindi ito gagana kapag nawala ang internet** — ang PWA ay ma
 
 ---
 
-## 5. Ano ang mangyayari kapag offline?
+## 5. Ano ang mangyayari kapag offline? (Installed PWA)
 
 | Sitwasyon | Resulta |
 |---|---|
 | Nawala ang internet, buhay ang main PC at LAN | **Gumagana ang buong system** sa LAN IP / installed PWA. Walang kailangang gawin. |
-| Nawala ang internet, walang server na maabot (hal. naka-install mula sa Render) | Mabubukas ang **cached app shell** (`offline.html`): logo, cached product catalog, at form para mag-queue ng **Cash on Delivery** order. May offline banner. Hindi ito buong offline database. |
-| Bumalik ang koneksyon | Awtomatikong ire-replay ang naka-queue na orders sa `api/offline-order.php`; fresh CSRF token ang kukunin sa session. Kung expired ang session, mananatili ang queue hangga't hindi nag-log in ulit. |
+| Nawala ang internet, walang server na maabot (hal. naka-install mula sa Render) | Mabubukas ang **cached app shell** (`offline.html`): logo, cached product list, at form para mag-queue ng **Cash on Delivery** order. May offline banner. |
+| Nag-browse habang offline | Nakikita pa rin ang **saved product list** mula sa cache. Hindi na kailangan ang server para mag-browse. |
+| Nag-order / nag-message / nag-add ng product habang offline | Hindi agad nag-e-error. Naka-queue sa **IndexedDB outbox** ng device at makikita sa banner ang bilang ng waiting actions. |
+| Bumalik ang koneksyon | Awtomatikong ire-replay ang queue via **Background Sync** o `online` event. Kukunin muna ang bagong CSRF token; kung expired ang session, mananatili ang queue hangga't hindi nag-log in ulit. May push alert ang owner. |
+| Owner nag-set ng order sa **Ready** | Makakatanggap ng Web Push ang buyer **kahit sarado ang app** (subscription nasa server, hindi depende sa bukas na tab). |
+
+**Workflow ng order:** `Pending → Confirmed → Processing → Ready → Delivered` (sa database, ang Delivered ay `Completed`). Pwede ring i-cancel hanggang hindi pa Delivered; ang active order na naka-cancel ay ibabalik ang stock.
 
 **Ano ang naka-cache:** app shell, CSS/JS, icons, logo, at public catalog (`api/catalog.php`). Ang authenticated PHP pages (login, dashboard, checkout, orders) ay **hindi** naka-cache dahil sa session at CSRF token — stale/wrong data at security issue ang mangyayari. Ang server pa rin ang nag-compute ng presyo at stock pag nag-replay ng queued order.
 
-**Limitasyon:** ang GCash order ay hindi pwedeng i-queue offline (kailangan ang proof upload at internet). Ang products/orders ay nasa server; ang naka-cache ay catalog lang para sa pag-browse.
+### Web Push setup (owner + buyer notifications)
+
+1. Sa **existing na database**, i-import ang `database/pwa-upgrade.sql`. Idinadagdag nito ang status na `Ready` sa `orders` at ang mga tables na `push_subscriptions` at `offline_action_keys`. Para sa bagong install, sapat na ang `database/schema.sql`.
+2. Ang VAPID keys ay nasa `.env`:
+   ```ini
+   VAPID_PUBLIC_KEY=<public key>
+   VAPID_PRIVATE_KEY=<private key>
+   VAPID_SUBJECT=mailto:admin@2ptrade.local
+   ```
+   May fallback keys sa `config/vapid.php` para gumana agad kahit walang env vars. Kung gusto ng sariling keys, gamitin ang WebPush library (`vendor/` ay naka-commit na, kaya hindi na kailangan ng Composer sa deploy).
+3. Sa bawat phone/PC: i-install ang PWA, mag-log in, tapos i-tap ang **Enable notifications** (floating button). Kailangan ang Notification permission at HTTPS (ang LAN ay may local CA; ang Render ay HTTPS na).
+4. Kapag na-replay ang offline order o message, may push sa owner. Kapag nag-set ang owner ng **Ready**, may push sa buyer kahit hindi nakabukas ang app.
+
+### Limitasyon
+
+- **GCash** ay hindi pwedeng i-queue offline (kailangan ang proof upload at internet) — gumamit ng **Cash on Delivery** habang offline.
+- Ang **pag-edit** ng product ay nangangailangan ng koneksyon; ang **pag-add** lang ang naka-queue offline.
+- Ang **Background Sync** ay hindi suportado sa iOS Safari; doon ginagamit ang `online` event at sync tuwing bubuksan ang app. Kailangan ang iOS 16.4+ at *Add to Home Screen* para sa Web Push.
+- Ang push notification ay dumadating **kapag may koneksyon na**; ang offline queue ay para sa pagpapadala ng aksyon pag bumalik ang koneksyon.
 
 ---
 
