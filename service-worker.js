@@ -2,7 +2,7 @@
 // asset URLs from that scope. This works at a domain root (Render), in a
 // subfolder (Laragon /2ptrade1/), and behind a tunnel.
 const APP_BASE = new URL(self.registration.scope || self.location.href).pathname;
-const CACHE_NAME = '2ptrade-pwa-v4';
+const CACHE_NAME = '2ptrade-pwa-v6';
 const APP_PREFIX = '2ptrade-';
 
 const OFFLINE_URL = APP_BASE + 'offline.html';
@@ -12,6 +12,9 @@ const OFFLINE_URL = APP_BASE + 'offline.html';
 const STATIC_ASSETS = [
     APP_BASE + 'css/output.css',
     APP_BASE + 'js/pwa-register.js',
+    APP_BASE + 'js/offline-queue.js',
+    APP_BASE + 'js/offline-banner.js',
+    APP_BASE + 'api/catalog.php',
     APP_BASE + 'pwa-icons/icon-192.png',
     APP_BASE + 'pwa-icons/icon-512.png',
     APP_BASE + 'pwa-icons/icon-512-maskable.png',
@@ -53,6 +56,35 @@ self.addEventListener('activate', (event) => {
 
         await self.clients.claim();
     })());
+});
+
+// BACKGROUND SYNC / MESSAGES
+// Ask open pages to replay their IndexedDB outbox when connectivity returns.
+self.addEventListener('sync', (event) => {
+    if (event.tag !== '2ptrade-order-sync') {
+        return;
+    }
+
+    event.waitUntil((async () => {
+        const clients = await self.clients.matchAll({ type: 'window' });
+        clients.forEach(client => {
+            client.postMessage({ type: 'PT_FLUSH_OUTBOX' });
+        });
+    })());
+});
+
+self.addEventListener('message', (event) => {
+    if (event.data && event.data.type === 'PT_SKIP_WAITING') {
+        self.skipWaiting();
+    }
+
+    if (event.data && event.data.type === 'PT_OFFLINE') {
+        self.clients.matchAll({ type: 'window' }).then(clients => {
+            clients.forEach(client => {
+                client.postMessage({ type: 'PT_OFFLINE' });
+            });
+        });
+    }
 });
 
 // FETCH

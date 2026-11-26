@@ -815,6 +815,76 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
     // Restore the correct display after form validation
     toggleGcashInstructions();
 
+    // OFFLINE ORDER QUEUE: save the order on the device when there is no
+    // connection. The server will recalculate prices and stock on replay.
+    window.PT_CHECKOUT_CART = <?= json_encode(
+        $cartProducts,
+        JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+    ) ?>;
+
+    (function () {
+        var checkoutForm = document.querySelector('form[enctype="multipart/form-data"]');
+        if (!checkoutForm) return;
+
+        var statusEl = document.createElement("p");
+        statusEl.className = "mt-3 text-sm font-semibold text-green-700";
+        checkoutForm.appendChild(statusEl);
+
+        function queueKey() {
+            if (window.crypto && crypto.randomUUID) {
+                return crypto.randomUUID();
+            }
+            return "o" + Date.now() + "-" + Math.random().toString(36).slice(2, 12);
+        }
+
+        checkoutForm.addEventListener("submit", function (event) {
+            if (navigator.onLine || !window.PTOfflineQueue) {
+                return;
+            }
+
+            event.preventDefault();
+            statusEl.textContent = "";
+
+            if (paymentMethodSelect.value === "GCash") {
+                statusEl.textContent =
+                    "GCash needs internet for the payment screenshot. Please use Cash on Delivery while offline, or try again when online.";
+                return;
+            }
+
+            var items = (window.PT_CHECKOUT_CART || []).map(function (item) {
+                return {
+                    product_id: parseInt(item.id, 10),
+                    quantity: parseFloat(item.quantity)
+                };
+            }).filter(function (item) {
+                return item.product_id > 0 && item.quantity > 0;
+            });
+
+            if (items.length === 0) {
+                statusEl.textContent = "Your cart is no longer available. Please refresh when online.";
+                return;
+            }
+
+            var payload = {
+                idempotency_key: queueKey(),
+                delivery_address: document.getElementById("delivery_address").value.trim(),
+                contact_number: document.getElementById("contact_number").value.trim(),
+                payment_method: "Cash on Delivery",
+                items: items
+            };
+
+            window.PTOfflineQueue.enqueue({ kind: "order", payload: payload })
+                .then(function () {
+                    statusEl.textContent =
+                        "Order naka-queue sa device. Awtomatikong isi-sync pag bumalik ang koneksyon.";
+                })
+                .catch(function () {
+                    statusEl.textContent =
+                        "Hindi ma-save ang order sa device. Subukan ulit.";
+                });
+        });
+    }());
+
 </script>
 
     <?= pt_modal_scripts('../') ?>
