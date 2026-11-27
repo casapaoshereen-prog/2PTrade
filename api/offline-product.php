@@ -4,6 +4,7 @@ require_once __DIR__ . '/../config/bootstrap.php';
 require_role(['owner']);
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../src/offline-keys.php';
+require_once __DIR__ . '/../src/product-delete.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -243,8 +244,16 @@ if ($action === 'delete') {
             }
         }
 
-        $stmt = $pdo->prepare('DELETE FROM products WHERE id = ?');
-        $stmt->execute([$productId]);
+        $cancelledItemsRemoved = 0;
+        if (!delete_product_with_cancelled_links($pdo, $productId, $cancelledItemsRemoved)) {
+            $pdo->rollBack();
+            prod_fail([
+                'ok' => false,
+                'conflict' => true,
+                'error' => 'This product is linked to an active or completed order. Review it and try again.',
+                'product_id' => $productId,
+            ], 409);
+        }
 
         remember_offline_key($pdo, $key, 'product_delete', $productId);
         $pdo->commit();
@@ -252,6 +261,7 @@ if ($action === 'delete') {
         audit_log('offline_product_deleted', [
             'product_id' => $productId,
             'name' => $name,
+            'cancelled_order_items_removed' => $cancelledItemsRemoved,
         ]);
 
         prod_json_out([

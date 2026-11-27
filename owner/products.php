@@ -4,6 +4,7 @@ require_role(['owner']);
 verify_csrf_request();
 
 require_once __DIR__ . "/../config/database.php";
+require_once __DIR__ . "/../src/product-delete.php";
 
 $message = "";
 $error = "";
@@ -158,17 +159,35 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["delete_product"])) {
 
     if (is_string($id) && $id !== "" && ctype_digit($id) && (int)$id > 0) {
         try {
-            $stmt = $pdo->prepare("DELETE FROM products WHERE id = ?");
-            $stmt->execute([(int)$id]);
+            $productId = (int)$id;
+            $cancelledItemsRemoved = 0;
 
-            audit_log('product_deleted', ['id' => (int)$id]);
+            $pdo->beginTransaction();
 
-            header("Location: products.php?success=deleted");
-            exit;
+            if (!delete_product_with_cancelled_links($pdo, $productId, $cancelledItemsRemoved)) {
+                $pdo->rollBack();
+                $error = "Unable to delete this product. It is still linked to an active or completed order.";
+            } else {
+                $pdo->commit();
+
+                audit_log('product_deleted', [
+                    'id' => $productId,
+                    'cancelled_order_items_removed' => $cancelledItemsRemoved,
+                ]);
+
+                header("Location: products.php?success=deleted");
+                exit;
+            }
         } catch (PDOException $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             error_log('Product delete failed: ' . $e->getMessage());
             $error = "Unable to delete this product. It may be linked to an order.";
         } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             error_log('Product delete failed: ' . $e->getMessage());
             $error = "Unable to delete this product. Please try again.";
         }

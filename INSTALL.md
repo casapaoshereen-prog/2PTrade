@@ -189,6 +189,7 @@ Walang hiwalay na offline page, full-width banner, o **Sync now** button. Ang lo
 | Bumalik ang koneksyon | Awtomatikong ire-replay ang outbox via **Background Sync** o `online`/connectivity event. Kukunin muna ang bagong CSRF token; kung expired ang session, mananatili ang outbox hangga't hindi nag-log in ulit. May push alert ang owner. |
 | May failed item | Makikita ang error sa status list. Automatic retry sa 30s → 60s → 120s → 240s; pwede ring pindutin ang **Retry** sa mismong item para i-reset agad. |
 | Nagbago ang product sa server habang offline ang edit o delete | Hindi overtaken ng lumang edit at hindi bura ang bagong product. Makikita ang **Review** sa status list; pwede itong i-**Retry** o alisin (**Remove**) pag na-review na ang bagong values. |
+| Product na may **Cancelled** order | Pwede nang idelete. Ang item rows ng cancelled orders ay ididetats muna para mawala ang FK, pero mananatili ang order totals/history. Ang active o completed order ay patuloy na humaharang sa delete. |
 | Nag-browse ng chicken/pork habang offline | May paalala na **cached products** ang nakikita at pwede nang hindi updated ang presyo/stock. Sa server muling sine-check ang presyo at stock bago ma-confirm ang order. |
 | Nag-log out | Binubura ang offline role cookies at localStorage hint, kaya ang susunod na bukas ay **login page** muna kahit naka-cache ang dashboard/home. |
 | Owner nag-set ng order sa **Ready** | Makakatanggap ng Web Push ang buyer **kahit sarado ang app** (subscription nasa server, hindi depende sa bukas na tab). |
