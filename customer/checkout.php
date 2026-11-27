@@ -15,6 +15,11 @@ $cart = $_SESSION["cart"];
 $message = "";
 $customerName = $_SESSION["name"] ?? "Customer";
 
+// Static GCash payment details shown with the QR code on checkout.
+// Keep these in sync with uploads/gcash-qr.png.
+$gcashAccountName = "owner 2ptrade";
+$gcashNumber = "09919206931";
+
 // Read current prices from the database so a stale session cart can never
 // display (or be charged) an outdated total.
 $cartProducts = [];
@@ -684,15 +689,35 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
                                 GCash Payment Instructions
                             </h3>
                             <p class="mt-1 text-sm text-gray-600">
-                                Scan the GCash QR code provided by the seller and pay the exact amount.
+                                Scan the GCash QR code below and pay the exact amount.
                             </p>
                         </div>
 
                         <div class="rounded-lg bg-white p-4">
-                            <p class="text-sm leading-relaxed text-gray-700">
-                                The seller will provide the GCash QR code to scan. Please use that code to
-                                complete your payment, then upload the screenshot below.
-                            </p>
+                            <div class="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
+                                <img
+                                    src="../uploads/gcash-qr.png"
+                                    alt="GCash QR code for owner 2ptrade"
+                                    class="h-40 w-40 shrink-0 rounded-lg border border-gray-200 bg-white object-contain p-2"
+                                >
+
+                                <div class="min-w-0 text-center sm:text-left">
+                                    <p class="text-sm font-semibold text-gray-900">
+                                        Scan this GCash QR code
+                                    </p>
+
+                                    <p class="mt-1 text-sm leading-relaxed text-gray-700">
+                                        Account:
+                                        <?= htmlspecialchars($gcashAccountName, ENT_QUOTES, "UTF-8") ?><br>
+                                        Number:
+                                        <?= htmlspecialchars($gcashNumber, ENT_QUOTES, "UTF-8") ?>
+                                    </p>
+
+                                    <p class="mt-2 text-xs leading-relaxed text-gray-500">
+                                        After paying, upload the GCash receipt screenshot below.
+                                    </p>
+                                </div>
+                            </div>
                         </div>
 
                         <div class="rounded-lg bg-white p-3">
