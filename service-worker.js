@@ -2,19 +2,16 @@
 // asset URLs from that scope. This works at a domain root (Render), in a
 // subfolder (Laragon /2ptrade1/), and behind a tunnel.
 const APP_BASE = new URL(self.registration.scope || self.location.href).pathname;
-const CACHE_NAME = '2ptrade-pwa-v10';
+const CACHE_NAME = '2ptrade-pwa-v12';
 const APP_PREFIX = '2ptrade-';
 
 const LOGIN_URL = APP_BASE + 'login.php';
 
-// The public shell is cached here. Authenticated pages are cached on demand
-// the first time they are opened online, then served from cache when offline.
-const PAGES_TO_PRECACHE = [
-    APP_BASE + 'owner/dashboard.php',
-    APP_BASE + 'customer/home.php'
-];
-
-const STATIC_ASSETS = [
+// Only the small public shell is pre-cached during install. Authenticated
+// pages are cached on demand the first time they are opened online, then
+// served from cache when offline. Fetching every app page during install was
+// slow and could leave the worker stuck in "installing".
+const CORE_ASSETS = [
     LOGIN_URL,
     APP_BASE + 'css/output.css',
     APP_BASE + 'js/pwa-register.js',
@@ -28,6 +25,40 @@ const STATIC_ASSETS = [
     APP_BASE + 'uploads/logo-2ptrade.jpg'
 ];
 
+// Anything listed here can be served cache-first once it has been fetched.
+const STATIC_ASSETS = [
+    LOGIN_URL,
+    APP_BASE + 'css/output.css',
+    APP_BASE + 'js/pwa-register.js',
+    APP_BASE + 'js/connectivity.js',
+    APP_BASE + 'js/offline-queue.js',
+    APP_BASE + 'js/push.js',
+    APP_BASE + 'api/catalog.php',
+    APP_BASE + 'pwa-icons/icon-192.png',
+    APP_BASE + 'pwa-icons/icon-512.png',
+    APP_BASE + 'pwa-icons/icon-512-maskable.png',
+    APP_BASE + 'uploads/logo-2ptrade.jpg',
+    APP_BASE + 'uploads/hamburger.png',
+    APP_BASE + 'uploads/home.png',
+    APP_BASE + 'uploads/dashboard.png',
+    APP_BASE + 'uploads/chicken.png',
+    APP_BASE + 'uploads/chickenside.png',
+    APP_BASE + 'uploads/pig.png',
+    APP_BASE + 'uploads/pork.png',
+    APP_BASE + 'uploads/cart.png',
+    APP_BASE + 'uploads/inventory.png',
+    APP_BASE + 'uploads/report.png',
+    APP_BASE + 'uploads/message.png',
+    APP_BASE + 'uploads/logout.png',
+    APP_BASE + 'uploads/chicken.jpg',
+    APP_BASE + 'uploads/pig.jpg',
+    APP_BASE + 'uploads/total sales.jpg',
+    APP_BASE + 'uploads/feed.jpg',
+    APP_BASE + 'uploads/affordable price.jpg',
+    APP_BASE + 'uploads/Fresh&Quality.png',
+    APP_BASE + 'uploads/trusted supplier.jpg'
+];
+
 // INSTALL
 self.addEventListener('install', (event) => {
     event.waitUntil((async () => {
@@ -35,17 +66,8 @@ self.addEventListener('install', (event) => {
 
         // A missing optional asset will not stop installation.
         await Promise.allSettled(
-            STATIC_ASSETS.map(asset => cache.add(asset))
+            CORE_ASSETS.map(asset => cache.add(asset))
         );
-
-        // Cache the dashboard/home only when the browser has a live session
-        // at install/update time. A redirect to login is not stored here.
-        await Promise.allSettled(PAGES_TO_PRECACHE.map(async (page) => {
-            const response = await fetch(page, { credentials: 'same-origin' });
-            if (response.ok && response.url === new URL(page, self.registration.scope).href) {
-                await cache.put(page, response.clone());
-            }
-        }));
 
         await self.skipWaiting();
     })());
@@ -140,6 +162,25 @@ self.addEventListener('message', (event) => {
 });
 
 // FETCH
+async function cachedPage(cache, request) {
+    const cached = await cache.match(request);
+    if (cached) return cached;
+
+    // If an authenticated page has not been opened yet, go back to the
+    // cached login screen instead of a special offline page.
+    const login = await cache.match(LOGIN_URL);
+    if (login) return login;
+
+    return new Response('2PTrade is unavailable.', {
+        status: 503,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+    });
+}
+
+function serverUnreachable(response) {
+    return response.type === 'error' || [502, 503, 504].includes(response.status);
+}
+
 self.addEventListener('fetch', (event) => {
     const request = event.request;
 
@@ -169,22 +210,18 @@ self.addEventListener('fetch', (event) => {
                     response.url === request.url
                 ) {
                     await cache.put(request, response.clone());
+                    return response;
+                }
+
+                // Some offline/proxy setups return 502-504 instead of failing
+                // the fetch. Use the cached app page in that case too.
+                if (serverUnreachable(response)) {
+                    return await cachedPage(cache, request);
                 }
 
                 return response;
             } catch (error) {
-                const cached = await cache.match(request);
-                if (cached) return cached;
-
-                // If an authenticated page has not been opened yet, go back
-                // to the cached login screen instead of a special offline page.
-                const login = await cache.match(LOGIN_URL);
-                if (login) return login;
-
-                return new Response('2PTrade is unavailable.', {
-                    status: 503,
-                    headers: { 'Content-Type': 'text/plain; charset=utf-8' }
-                });
+                return await cachedPage(cache, request);
             }
         })());
 
