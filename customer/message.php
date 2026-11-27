@@ -358,8 +358,8 @@ $customerName = $_SESSION["name"] ?? "Customer";
     });
 
     // Offline actions are kept on the device and written to the database
-    // automatically once there is a real connection. No queue/sync UI is
-    // shown, so the flow looks the same as when online.
+    // automatically once there is a real connection. The small status pill can
+    // show that the message is still waiting.
     (function () {
         var form = document.getElementById("sendMessageForm");
         if (!form) return;

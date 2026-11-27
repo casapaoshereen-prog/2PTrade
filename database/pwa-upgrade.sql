@@ -23,3 +23,10 @@ CREATE TABLE IF NOT EXISTS `offline_action_keys` (
     `ref_id` BIGINT NOT NULL DEFAULT 0,
     `created_at` DATETIME NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `offline_order_keys` (
+    `idempotency_key` VARCHAR(64) NOT NULL PRIMARY KEY,
+    `order_id` BIGINT NOT NULL,
+    `customer_id` INT NOT NULL,
+    `created_at` DATETIME NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

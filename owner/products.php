@@ -763,8 +763,8 @@ deleteButton.addEventListener("click", function() {
 });
 
 // Offline product additions are kept on the device and written to the
-// database automatically once there is a real connection. No queue/sync UI is
-// shown, so the flow looks the same as when online. Editing an existing
+// database automatically once there is a real connection. The small status
+// pill can show that the product is still waiting. Editing an existing
 // product still needs a live connection.
 (function () {
     var form = document.getElementById("productForm");

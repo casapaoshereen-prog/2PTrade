@@ -4,8 +4,8 @@
  * navigator.onLine stays true on a LAN-only connection, so an offline device
  * could still reach a local database and save too early. Every action checks
  * this module first: a public internet probe must succeed before the app
- * endpoint is considered "online". Nothing about queueing or syncing is shown
- * to the user.
+ * endpoint is considered "online". A small status indicator may reflect this
+ * state, but no queued action is written to the server until the gate passes.
  */
 (function () {
     'use strict';

@@ -270,6 +270,18 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
             return "";
         }
 
+        // After logout, forget the offline role kept in localStorage so the
+        // installed app opens at this login form instead of a cached dashboard.
+        if (ptCookie("pt_offline_signed_out") === "1") {
+            try {
+                localStorage.removeItem("pt_offline_role");
+                localStorage.removeItem("pt_offline_user");
+            } catch (e) {}
+            const ptPath = location.pathname.replace(/\/[^/]*$/, "") || "/";
+            document.cookie =
+                "pt_offline_signed_out=; Max-Age=0; path=" + ptPath + "; SameSite=Lax";
+        }
+
         function ptOfflineRole() {
             let role = ptCookie("pt_offline_role");
             if (!role) {

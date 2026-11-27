@@ -79,6 +79,36 @@
         }).catch(function () {});
     }
 
+    function registerSync() {
+        if (!('serviceWorker' in navigator)) {
+            return;
+        }
+
+        navigator.serviceWorker.ready.then(function (registration) {
+            if (registration.sync && registration.sync.register) {
+                return registration.sync.register('2ptrade-order-sync');
+            }
+            return null;
+        }).catch(function () {});
+    }
+
+    function clearLocalCart() {
+        try {
+            Object.keys(localStorage).forEach(function (key) {
+                if (key.indexOf('pt_cart_') === 0) {
+                    localStorage.removeItem(key);
+                }
+            });
+        } catch (error) {}
+    }
+
+    function markFailed(entry) {
+        entry.status = 'failed';
+        entry.attempts = (entry.attempts || 0) + 1;
+        var step = Math.min(entry.attempts - 1, 3);
+        entry.nextAttemptAt = Date.now() + Math.min(30000 * Math.pow(2, step), 240000);
+    }
+
     var api = {
         enqueue: function (record) {
             var entry = {
@@ -86,7 +116,9 @@
                 payload: record.payload || {},
                 createdAt: new Date().toISOString(),
                 status: 'queued',
-                error: ''
+                error: '',
+                attempts: 0,
+                nextAttemptAt: 0
             };
 
             return tx('readwrite', function (store) {
@@ -94,6 +126,7 @@
                 request.onsuccess = function () { entry.id = request.result; };
                 return { __value: request };
             }).then(function () {
+                registerSync();
                 notifyCount();
                 return entry.id;
             });
@@ -136,6 +169,29 @@
             });
         },
 
+        retry: function (id) {
+            return api.all().then(function (entries) {
+                var entry = (entries || []).filter(function (item) {
+                    return item.id === id;
+                })[0];
+
+                if (!entry) {
+                    return null;
+                }
+
+                entry.status = 'queued';
+                entry.error = '';
+                entry.attempts = 0;
+                entry.nextAttemptAt = 0;
+
+                return api.update(entry).then(function () {
+                    registerSync();
+                    notifyCount();
+                    return api.flush();
+                });
+            });
+        },
+
         flush: function () {
             // Never fall back to navigator.onLine: it is true on a LAN-only
             // connection, where a local database could be reachable but there
@@ -147,9 +203,20 @@
             }
 
             flushing = true;
+            registerSync();
             var result = { synced: 0, failed: 0 };
 
-            return api.all().then(function (entries) {
+            return api.all().then(function (allEntries) {
+                var now = Date.now();
+                var entries = (allEntries || []).filter(function (entry) {
+                    return !entry.nextAttemptAt || entry.nextAttemptAt <= now;
+                });
+
+                if (entries.length === 0) {
+                    return null;
+                }
+
+                emit('pt:sync-start', { count: entries.length });
                 var chain = Promise.resolve();
 
                 entries.forEach(function (entry) {
@@ -191,13 +258,16 @@
                             .then(function (r) { return r.json().catch(function () { return {}; }); })
                             .then(function (response) {
                                 if (response.ok) {
+                                    if (entry.kind === 'order') {
+                                        clearLocalCart();
+                                    }
                                     return api.remove(entry.id).then(function () {
                                         result.synced += 1;
                                     });
                                 }
 
                                 entry.error = response.error || 'Server rejected this action.';
-                                entry.status = 'failed';
+                                markFailed(entry);
                                 result.failed += 1;
                                 return api.update(entry);
                             })
@@ -205,7 +275,7 @@
                                 entry.error = error && error.message
                                     ? error.message
                                     : 'Unable to reach the server.';
-                                entry.status = 'failed';
+                                markFailed(entry);
                                 result.failed += 1;
                                 return api.update(entry);
                             });

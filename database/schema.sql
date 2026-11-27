@@ -90,6 +90,31 @@ CREATE TABLE IF NOT EXISTS `messages` (
   CONSTRAINT `messages_ibfk_2` FOREIGN KEY (`owner_id`) REFERENCES `users` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+CREATE TABLE IF NOT EXISTS `push_subscriptions` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `user_id` INT NOT NULL,
+  `endpoint` TEXT NOT NULL,
+  `p256dh` TEXT NOT NULL,
+  `auth` TEXT NOT NULL,
+  `created_at` DATETIME NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_push_subscription` (`user_id`, `endpoint`(191))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `offline_action_keys` (
+  `idempotency_key` VARCHAR(64) NOT NULL PRIMARY KEY,
+  `kind` VARCHAR(32) NOT NULL,
+  `ref_id` BIGINT NOT NULL DEFAULT 0,
+  `created_at` DATETIME NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `offline_order_keys` (
+  `idempotency_key` VARCHAR(64) NOT NULL PRIMARY KEY,
+  `order_id` BIGINT NOT NULL,
+  `customer_id` INT NOT NULL,
+  `created_at` DATETIME NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
 CREATE TABLE IF NOT EXISTS `chicken_batches` (
   `id` INT NOT NULL AUTO_INCREMENT,
   `batch_id` VARCHAR(100) NOT NULL,

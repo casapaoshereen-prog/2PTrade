@@ -820,9 +820,9 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
     toggleGcashInstructions();
 
     // Offline orders are kept on the device and written to the database
-    // automatically once there is a real connection. No queue/sync UI is
-    // shown, so the flow looks the same as when online. The server still
-    // recalculates prices and stock on replay.
+    // automatically once there is a real connection. The small status pill can
+    // show that the order is still waiting. The server still recalculates
+    // prices and stock on replay.
     window.PT_CHECKOUT_CART = <?= json_encode(
         $cartProducts,
         JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT

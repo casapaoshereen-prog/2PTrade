@@ -89,14 +89,21 @@ try {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     ");
 
-    $stmt = $pdo->prepare('SELECT order_id FROM offline_order_keys WHERE idempotency_key = ?');
+    $stmt = $pdo->prepare('SELECT order_id, customer_id FROM offline_order_keys WHERE idempotency_key = ?');
     $stmt->execute([$key]);
-    $existingOrderId = $stmt->fetchColumn();
-    if ($existingOrderId !== false) {
+    $existing = $stmt->fetch(PDO::FETCH_ASSOC);
+    if ($existing !== false) {
+        if ((int) $existing['customer_id'] !== (int) $_SESSION['user_id']) {
+            json_out(['ok' => false, 'error' => 'Invalid idempotency key.'], 409);
+        }
+
+        // A duplicate replay means this cart was already committed. Do not let
+        // a stale session cart create a second order after the client retries.
+        unset($_SESSION['cart']);
         json_out([
             'ok' => true,
             'duplicate' => true,
-            'order_id' => (int) $existingOrderId,
+            'order_id' => (int) $existing['order_id'],
         ]);
     }
 
@@ -181,6 +188,10 @@ try {
         'url' => 'owner/orders.php',
         'tag' => '2ptrade-order-' . $orderId,
     ]);
+
+    // The offline client also clears its local cart, but the server-side cart
+    // must not survive a replay or it could be ordered a second time online.
+    unset($_SESSION['cart']);
 
     json_out(['ok' => true, 'order_id' => $orderId]);
 } catch (Throwable $e) {
