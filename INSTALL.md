@@ -205,7 +205,7 @@ Walang hiwalay na offline page, queue screen, queue count, offline banner, o **S
    VAPID_SUBJECT=mailto:admin@2ptrade.local
    ```
    May fallback keys sa `config/vapid.php` para gumana agad kahit walang env vars. Kung gusto ng sariling keys, gamitin ang WebPush library (`vendor/` ay naka-commit na, kaya hindi na kailangan ng Composer sa deploy).
-3. Sa bawat phone/PC: i-install ang PWA, mag-log in, tapos i-tap ang **Enable notifications** (floating button). Kailangan ang Notification permission at HTTPS (ang LAN ay may local CA; ang Render ay HTTPS na).
+3. Sa bawat phone/PC: i-install ang PWA at mag-log in. **Walang Enable notifications button**; lalabas ang permission prompt ng browser sa unang interaction sa loob ng owner/customer page, at ise-save ng app ang subscription nang tahimik. Kailangan ang Notification permission at HTTPS (ang LAN ay may local CA; ang Render ay HTTPS na).
 4. Kapag na-replay ang offline order o message, may push sa owner. Kapag nag-set ang owner ng **Ready**, may push sa buyer kahit hindi nakabukas ang app.
 
 ### Limitasyon
