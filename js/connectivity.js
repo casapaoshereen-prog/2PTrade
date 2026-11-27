@@ -96,6 +96,17 @@
         if (!form) return;
         form.dataset.ptHandled = '1';
 
+        // Callers disable the button while the connectivity check runs. A
+        // disabled submitter is excluded from requestSubmit(), which would
+        // drop the button's name (e.g. update_product) and silently skip the
+        // server-side handler. Restore it before submitting the real form.
+        if (!submitter) {
+            submitter = form.querySelector('button[type="submit"]');
+        }
+        if (submitter && submitter.form === form && submitter.disabled) {
+            submitter.disabled = false;
+        }
+
         if (typeof form.requestSubmit === 'function') {
             try {
                 form.requestSubmit(submitter || undefined);

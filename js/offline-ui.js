@@ -137,7 +137,12 @@
         if (kind === 'order') return 'Order';
         if (kind === 'message') return 'Message';
         if (kind === 'product') return 'Product';
+        if (kind === 'product_update') return 'Product update';
         return 'Action';
+    }
+
+    function needsAttention(entry) {
+        return entry.status === 'failed' || entry.status === 'conflict';
     }
 
     function retry(id) {
@@ -167,9 +172,7 @@
             }
 
             state.count = entries.length;
-            state.failed = entries.filter(function (entry) {
-                return entry.status === 'failed';
-            }).length;
+            state.failed = entries.filter(needsAttention).length;
 
             entries.forEach(function (entry) {
                 var card = element('div', [
@@ -181,36 +184,55 @@
                     'gap:8px'
                 ].join(';'));
 
-                var failed = entry.status === 'failed';
+                var attention = needsAttention(entry);
+                var conflict = entry.status === 'conflict';
                 top.appendChild(element('strong', '', kindLabel(entry.kind)));
                 top.appendChild(element('span', [
                     'font-size:11px', 'font-weight:700',
-                    'color:' + (failed ? '#dc2626' : '#007c5a')
-                ].join(';'), failed ? 'Needs attention' : 'Waiting'));
+                    'color:' + (attention ? '#dc2626' : '#007c5a')
+                ].join(';'), conflict ? 'Review' : (attention ? 'Needs attention' : 'Waiting')));
 
                 card.appendChild(top);
 
                 var detail = '';
+                var payload = entry.payload || {};
                 if (entry.kind === 'order') {
-                    var items = (entry.payload && entry.payload.items) || [];
+                    var items = payload.items || [];
                     detail = items.length + ' item' + (items.length === 1 ? '' : 's');
-                    if (entry.createdAt) {
-                        detail += ' · ' + new Date(entry.createdAt).toLocaleString();
-                    }
-                } else if (entry.createdAt) {
-                    detail = new Date(entry.createdAt).toLocaleString();
+                } else if (entry.kind === 'product' || entry.kind === 'product_update') {
+                    var productName = payload.name ||
+                        (payload.changes && payload.changes.name) || '';
+                    var productId = payload.product_id || payload.id || '';
+                    detail = productName
+                        ? productName
+                        : (productId ? 'Product #' + productId : '');
+                }
+
+                if (entry.createdAt) {
+                    detail += (detail ? ' · ' : '') + new Date(entry.createdAt).toLocaleString();
                 }
                 card.appendChild(element('div', [
                     'margin-top:3px', 'color:#4b6b5e', 'font-size:12px'
                 ].join(';'), detail));
 
-                if (failed && entry.error) {
+                if (attention && entry.error) {
                     card.appendChild(element('div', [
                         'margin-top:5px', 'color:#b91c1c', 'font-size:12px'
                     ].join(';'), entry.error));
                 }
 
-                if (failed) {
+                if (conflict) {
+                    var removeBtn = element('button', [
+                        'margin-top:6px', 'padding:4px 9px', 'border:1px solid #dc2626',
+                        'border-radius:6px', 'background:#fff', 'color:#b91c1c',
+                        'font:700 12px/1.2 Arial,sans-serif', 'cursor:pointer'
+                    ].join(';'), 'Remove');
+                    removeBtn.type = 'button';
+                    removeBtn.addEventListener('click', function () {
+                        window.PTOfflineQueue.remove(entry.id).then(refreshList).catch(function () {});
+                    });
+                    card.appendChild(removeBtn);
+                } else if (attention) {
                     var btn = element('button', [
                         'margin-top:6px', 'padding:4px 9px', 'border:1px solid #008f65',
                         'border-radius:6px', 'background:#fff', 'color:#007c5a',
@@ -232,9 +254,7 @@
         if (!window.PTOfflineQueue) return;
         window.PTOfflineQueue.all().then(function (entries) {
             state.count = entries ? entries.length : 0;
-            state.failed = (entries || []).filter(function (entry) {
-                return entry.status === 'failed';
-            }).length;
+            state.failed = (entries || []).filter(needsAttention).length;
             render();
         }).catch(function () {});
     }

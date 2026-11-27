@@ -442,7 +442,16 @@ $showAddForm = is_string($addParam) && $addParam === "1";
 
                 <form method="POST" id="productForm"
                       action="<?= $editProduct ? "products.php?edit=" . (int)$editProduct["id"] : "products.php?add=1" ?>"
-                      class="grid grid-cols-1 gap-5 p-5 sm:grid-cols-2">
+                      class="grid grid-cols-1 gap-5 p-5 sm:grid-cols-2"
+                      <?php if ($editProduct): ?>
+                          data-pt-edit="1"
+                          data-pt-expected-category="<?= htmlspecialchars((string)$editProduct["category"], ENT_QUOTES, "UTF-8") ?>"
+                          data-pt-expected-name="<?= htmlspecialchars((string)$editProduct["name"], ENT_QUOTES, "UTF-8") ?>"
+                          data-pt-expected-description="<?= htmlspecialchars((string)($editProduct["description"] ?? ""), ENT_QUOTES, "UTF-8") ?>"
+                          data-pt-expected-price="<?= htmlspecialchars((string)$editProduct["price"], ENT_QUOTES, "UTF-8") ?>"
+                          data-pt-expected-stock="<?= htmlspecialchars((string)$editProduct["stock"], ENT_QUOTES, "UTF-8") ?>"
+                          data-pt-expected-unit="<?= htmlspecialchars((string)$editProduct["unit"], ENT_QUOTES, "UTF-8") ?>"
+                      <?php endif; ?>>
                     <?= csrf_field() ?>
 
                     <?php if ($editProduct): ?>
@@ -762,13 +771,16 @@ deleteButton.addEventListener("click", function() {
     });
 });
 
-// Offline product additions are kept on the device and written to the
-// database automatically once there is a real connection. The small status
-// pill can show that the product is still waiting. Editing an existing
-// product still needs a live connection.
+// Product writes are kept on the device and written to the database
+// automatically once there is a real connection. The small status pill shows
+// anything still waiting. Offline edits only carry the fields the owner
+// actually changed; the server rechecks those fields against its own copy
+// before applying them, so a newer change on another device is not lost.
 (function () {
     var form = document.getElementById("productForm");
     if (!form) return;
+
+    var isEdit = form.dataset.ptEdit === "1";
 
     function queueKey() {
         if (window.crypto && crypto.randomUUID) {
@@ -777,13 +789,58 @@ deleteButton.addEventListener("click", function() {
         return "p" + Date.now() + "-" + Math.random().toString(36).slice(2, 12);
     }
 
+    function fieldValue(name) {
+        var field = form.elements[name];
+        return field ? String(field.value || "").trim() : "";
+    }
+
+    function expectedValue(name) {
+        var suffix = name.charAt(0).toUpperCase() + name.slice(1);
+        return String(form.dataset["ptExpected" + suffix] ?? "").trim();
+    }
+
+    function offlineUpdatePayload() {
+        var fields = ["category", "name", "description", "price", "stock", "unit"];
+        var changes = {};
+        var expected = {};
+
+        fields.forEach(function (name) {
+            var current = fieldValue(name);
+            var baseline = expectedValue(name);
+            if (current !== baseline) {
+                changes[name] = current;
+                expected[name] = baseline;
+            }
+        });
+
+        if (Object.keys(changes).length === 0) {
+            return null;
+        }
+
+        var idField = form.querySelector('input[name="id"]');
+        var productId = parseInt(idField ? idField.value : "0", 10);
+        if (!(productId > 0)) {
+            return null;
+        }
+
+        return {
+            action: "update",
+            idempotency_key: queueKey(),
+            product_id: productId,
+            changes: changes,
+            expected: expected
+        };
+    }
+
     form.addEventListener("submit", function (event) {
         if (form.dataset.ptHandled === "1") return;
         if (!window.PTOfflineQueue || !window.PTOnline) return;
 
         event.preventDefault();
         var submitter = event.submitter;
-        var button = form.querySelector('button[type="submit"]');
+        var button = submitter && submitter.type === "submit"
+            ? submitter
+            : form.querySelector('button[type="submit"]');
         if (button) button.disabled = true;
 
         window.PTOnline.resolve().then(function (online) {
@@ -792,36 +849,48 @@ deleteButton.addEventListener("click", function() {
                 return;
             }
 
-            // An existing product cannot be edited from a stale offline copy.
-            if (form.querySelector('[name="update_product"]')) {
-                if (button) button.disabled = false;
-                return;
+            var kind = "product";
+            var payload;
+
+            if (isEdit) {
+                kind = "product_update";
+                payload = offlineUpdatePayload();
+            } else {
+                payload = {
+                    action: "add",
+                    idempotency_key: queueKey(),
+                    category: fieldValue("category"),
+                    name: fieldValue("name"),
+                    description: fieldValue("description"),
+                    price: fieldValue("price"),
+                    stock: fieldValue("stock"),
+                    unit: fieldValue("unit")
+                };
             }
 
-            var payload = {
-                idempotency_key: queueKey(),
-                category: form.elements.category.value,
-                name: form.elements.name.value.trim(),
-                description: form.elements.description.value.trim(),
-                price: form.elements.price.value,
-                stock: form.elements.stock.value,
-                unit: form.elements.unit.value
-            };
-
-            if (
+            var invalidAdd = payload && kind === "product" && (
                 payload.name === "" || payload.price === "" ||
                 payload.stock === "" || payload.category === "" ||
                 payload.unit === ""
-            ) {
+            );
+
+            if (!payload || invalidAdd) {
                 if (button) button.disabled = false;
                 return;
             }
 
             window.PTOfflineQueue.enqueue({
-                kind: "product",
+                kind: kind,
                 payload: payload
             }).then(function () {
-                form.reset();
+                if (kind === "product") {
+                    form.reset();
+                    return;
+                }
+                if (button) {
+                    button.textContent = "Saved offline";
+                    button.setAttribute("aria-disabled", "true");
+                }
             }).catch(function () {
                 if (button) button.disabled = false;
             });

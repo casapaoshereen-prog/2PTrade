@@ -179,15 +179,16 @@ Pwede rin, **pero hindi ito gagana kapag nawala ang internet** — ang PWA ay ma
 
 ## 5. Ano ang mangyayari kapag offline? (Installed PWA)
 
-Walang hiwalay na offline page, full-width banner, o **Sync now** button. Ang login, dashboard, home, sidebar, at mga button ay **parehong app pages** na naka-cache. May maliit na status pill sa ibabang kaliwa kapag offline o may hintayang aksyon; pag-pinindot ito, lalabas ang compact list ng pending items. Makakapag-log in, makakapasok sa dashboard/home, makakapag-browse, at makakapag-place ng order/message/product pa rin. Ang pagkakaiba lang ay **hindi isinusulat sa database ang mga bagong aksyon hangga't walang tunay na internet**.
+Walang hiwalay na offline page, full-width banner, o **Sync now** button. Ang login, dashboard, home, sidebar, at mga button ay **parehong app pages** na naka-cache. May maliit na status pill sa ibabang kaliwa kapag offline o may hintayang aksyon; pag-pinindot ito, lalabas ang compact list ng pending items. Makakapag-log in, makakapasok sa dashboard/home, makakapag-browse, at makakapag-place ng order/message/product pati ang **mag-edit ng existing product** pa rin. Ang pagkakaiba lang ay **hindi isinusulat sa database ang mga bagong aksyon hangga't walang tunay na internet**.
 
 | Sitwasyon | Resulta |
 |---|---|
 | Nawala ang internet, buhay ang main PC at LAN | Makakapag-log in at makakapag-browse sa LAN IP / installed PWA. Pero kahit maabot ang local database, **hindi agad nase-save** ang bagong order, message, o product. |
 | Nawala ang internet, walang server na maabot (hal. naka-install mula sa Render) | Mabubukas ang **cached login page**. Pag-log in, mabubukas ang cached **dashboard** o **home** kasama ang sidebar—hindi hiwalay na offline screen. |
-| Nag-order / nag-message / nag-add ng product habang offline | Natuloy ang aksyon at **itinago sa IndexedDB outbox** ng device. Makikita ito sa status pill bilang waiting; hindi pa ito nasa database ng server. |
+| Nag-order / nag-message / nag-add o nag-edit ng product habang offline | Natuloy ang aksyon at **itinago sa IndexedDB outbox** ng device. Makikita ito sa status pill bilang waiting; hindi pa ito nasa database ng server. Sa offline edit, **mga binagong field lang** ang itinatala. |
 | Bumalik ang koneksyon | Awtomatikong ire-replay ang outbox via **Background Sync** o `online`/connectivity event. Kukunin muna ang bagong CSRF token; kung expired ang session, mananatili ang outbox hangga't hindi nag-log in ulit. May push alert ang owner. |
 | May failed item | Makikita ang error sa status list. Automatic retry sa 30s → 60s → 120s → 240s; pwede ring pindutin ang **Retry** sa mismong item para i-reset agad. |
+| Nagbago ang product sa server habang offline ang edit | Hindi overtaken ng lumang edit. Makikita ang **Review** sa status list; pwede itong alisin (**Remove**) pag na-review na ang bagong values. |
 | Nag-browse ng chicken/pork habang offline | May paalala na **cached products** ang nakikita at pwede nang hindi updated ang presyo/stock. Sa server muling sine-check ang presyo at stock bago ma-confirm ang order. |
 | Nag-log out | Binubura ang offline role cookies at localStorage hint, kaya ang susunod na bukas ay **login page** muna kahit naka-cache ang dashboard/home. |
 | Owner nag-set ng order sa **Ready** | Makakatanggap ng Web Push ang buyer **kahit sarado ang app** (subscription nasa server, hindi depende sa bukas na tab). |
@@ -215,7 +216,7 @@ Walang hiwalay na offline page, full-width banner, o **Sync now** button. Ang lo
 
 - Ang **offline login** ay hindi nakakapag-verify ng password sa database; ginagamit ang huling online role para buksan ang cached dashboard/home. Kailangan mag-login ulit online para ma-verify ang account at ma-replay ang mga action. Ang pag-log out ay nagbubura ng role hint, kaya babalik sa login page ang app.
 - Kung **GCash** ang pipiliin habang offline, ang order ay itinatala muna bilang **Cash on Delivery**; kailangan ang tunay na internet para ma-upload ang payment proof.
-- Ang **pag-edit** ng product ay nangangailangan ng koneksyon; ang **pag-add** lang ang itinatago sa device kapag offline.
+- Ang offline **pag-edit** ng product ay ligtas na naka-queue, pero kung binago ang parehong field sa ibang device/page habang offline, **hindi ito isasaplay**. Kailangang i-review ang bagong values at alisin ang pending edit sa status list.
 - Ang **Background Sync** ay hindi suportado sa iOS Safari; doon ginagamit ang `online`/connectivity event at automatic replay tuwing bubuksan ang app. Kailangan ang iOS 16.4+ at *Add to Home Screen* para sa Web Push.
 - Ang push notification ay dumadating **kapag may koneksyon na**; ang local outbox ay para sa pagpapadala ng aksyon pag bumalik ang koneksyon.
 

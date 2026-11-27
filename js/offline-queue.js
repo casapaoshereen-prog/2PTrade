@@ -17,7 +17,8 @@
     var ENDPOINTS = {
         order: 'api/offline-order.php',
         message: 'api/offline-message.php',
-        product: 'api/offline-product.php'
+        product: 'api/offline-product.php',
+        product_update: 'api/offline-product.php'
     };
 
     function endpoint(kind) {
@@ -209,7 +210,10 @@
             return api.all().then(function (allEntries) {
                 var now = Date.now();
                 var entries = (allEntries || []).filter(function (entry) {
-                    return !entry.nextAttemptAt || entry.nextAttemptAt <= now;
+                    // A conflict needs a human review (or an explicit Retry),
+                    // never a silent replay of the same stale values.
+                    return entry.status !== 'conflict' &&
+                        (!entry.nextAttemptAt || entry.nextAttemptAt <= now);
                 });
 
                 if (entries.length === 0) {
@@ -264,6 +268,15 @@
                                     return api.remove(entry.id).then(function () {
                                         result.synced += 1;
                                     });
+                                }
+
+                                if (response.conflict === true || response.gone === true) {
+                                    entry.status = 'conflict';
+                                    entry.error = response.error || 'This action needs review.';
+                                    entry.attempts = (entry.attempts || 0) + 1;
+                                    entry.nextAttemptAt = 0;
+                                    result.failed += 1;
+                                    return api.update(entry);
                                 }
 
                                 entry.error = response.error || 'Server rejected this action.';
