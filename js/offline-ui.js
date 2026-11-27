@@ -138,6 +138,7 @@
         if (kind === 'message') return 'Message';
         if (kind === 'product') return 'Product';
         if (kind === 'product_update') return 'Product update';
+        if (kind === 'product_delete') return 'Product delete';
         return 'Action';
     }
 
@@ -199,7 +200,11 @@
                 if (entry.kind === 'order') {
                     var items = payload.items || [];
                     detail = items.length + ' item' + (items.length === 1 ? '' : 's');
-                } else if (entry.kind === 'product' || entry.kind === 'product_update') {
+                } else if (
+                    entry.kind === 'product' ||
+                    entry.kind === 'product_update' ||
+                    entry.kind === 'product_delete'
+                ) {
                     var productName = payload.name ||
                         (payload.changes && payload.changes.name) || '';
                     var productId = payload.product_id || payload.id || '';
@@ -221,18 +226,7 @@
                     ].join(';'), entry.error));
                 }
 
-                if (conflict) {
-                    var removeBtn = element('button', [
-                        'margin-top:6px', 'padding:4px 9px', 'border:1px solid #dc2626',
-                        'border-radius:6px', 'background:#fff', 'color:#b91c1c',
-                        'font:700 12px/1.2 Arial,sans-serif', 'cursor:pointer'
-                    ].join(';'), 'Remove');
-                    removeBtn.type = 'button';
-                    removeBtn.addEventListener('click', function () {
-                        window.PTOfflineQueue.remove(entry.id).then(refreshList).catch(function () {});
-                    });
-                    card.appendChild(removeBtn);
-                } else if (attention) {
+                if (attention) {
                     var btn = element('button', [
                         'margin-top:6px', 'padding:4px 9px', 'border:1px solid #008f65',
                         'border-radius:6px', 'background:#fff', 'color:#007c5a',
@@ -241,6 +235,20 @@
                     btn.type = 'button';
                     btn.addEventListener('click', function () { retry(entry.id); });
                     card.appendChild(btn);
+                }
+
+                if (conflict) {
+                    var removeBtn = element('button', [
+                        'margin-top:6px', 'margin-left:6px', 'padding:4px 9px',
+                        'border:1px solid #dc2626',
+                        'border-radius:6px', 'background:#fff', 'color:#b91c1c',
+                        'font:700 12px/1.2 Arial,sans-serif', 'cursor:pointer'
+                    ].join(';'), 'Remove');
+                    removeBtn.type = 'button';
+                    removeBtn.addEventListener('click', function () {
+                        window.PTOfflineQueue.remove(entry.id).then(refreshList).catch(function () {});
+                    });
+                    card.appendChild(removeBtn);
                 }
 
                 list.appendChild(card);

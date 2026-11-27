@@ -351,11 +351,9 @@ $showAddForm = is_string($addParam) && $addParam === "1";
         </div>
     </aside>
 
-<!-- MAIN CONTENT -->
 <main class="inset-x-0 top-0 px-4 pb-10 pt-24 sm:px-6 lg:px-8">
     <div class="mb-6">
 
-        <!-- PAGE TITLE -->
         <div class="mb-6">
             <p class="text-sm font-semibold text-green-700">Inventory Management</p>
             <h1 class="mt-1 text-2xl font-bold text-gray-900 sm:text-3xl">
@@ -363,10 +361,8 @@ $showAddForm = is_string($addParam) && $addParam === "1";
             </h1>
         </div>
 
-        <!-- NOTIFICATIONS (modal with inline no-JS fallback) -->
         <?= pt_notification_modal($message, $error) ?>
 
-        <!-- ACTION BUTTONS + SEARCH (sticky below the fixed header while scrolling) -->
         <section class="sticky top-16 z-30 mb-6 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
             <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div class="flex flex-wrap gap-3 sm:flex-nowrap">
@@ -378,16 +374,15 @@ $showAddForm = is_string($addParam) && $addParam === "1";
 
                     <button type="button" id="editSelectedButton" disabled
                             class="rounded-lg border border-gray-300 px-4 py-3 text-sm font-semibold text-gray-400 disabled:cursor-not-allowed">
-                        Edit Meat/Cut
+                        Edit
                     </button>
 
                     <button type="button" id="deleteSelectedButton" disabled
                             class="rounded-lg border border-red-200 px-4 py-3 text-sm font-semibold text-gray-400 disabled:cursor-not-allowed">
-                        Delete Meat/Cut
+                        Delete
                     </button>
                 </div>
 
-                <!-- Inline search on the right side -->
                 <form method="GET" class="flex min-w-0 flex-1 items-center justify-end gap-2">
                     <div class="relative min-w-0 flex-1 sm:max-w-xs">
                         <svg xmlns="http://www.w3.org/2000/svg"
@@ -420,7 +415,6 @@ $showAddForm = is_string($addParam) && $addParam === "1";
                 Select a product row first before editing or deleting.
             </p>
 
-            <!-- DELETE SELECTED PRODUCT (confirmation is handled by js/modals.js) -->
             <form method="POST" id="deleteSelectedForm">
                 <?= csrf_field() ?>
                 <input type="hidden" name="delete_id" id="selectedDeleteId">
@@ -428,7 +422,6 @@ $showAddForm = is_string($addParam) && $addParam === "1";
             </form>
         </section>
 
-        <!-- ADD / EDIT PRODUCT FORM -->
         <?php if ($showAddForm || $editProduct): ?>
             <section class="mb-6 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
                 <div class="border-b border-gray-200 px-5 py-4">
@@ -572,6 +565,15 @@ $showAddForm = is_string($addParam) && $addParam === "1";
                                 <tr data-product-row
                                     data-product-id="<?= (int)$product["id"] ?>"
                                     data-product-name="<?= htmlspecialchars($product["name"], ENT_QUOTES, "UTF-8") ?>"
+                                    data-pt-category="<?= htmlspecialchars((string)$product["category"], ENT_QUOTES, "UTF-8") ?>"
+                                    data-pt-name="<?= htmlspecialchars((string)$product["name"], ENT_QUOTES, "UTF-8") ?>"
+                                    data-pt-description="<?= htmlspecialchars((string)($product["description"] ?? ""), ENT_QUOTES, "UTF-8") ?>"
+                                    data-pt-price="<?= htmlspecialchars((string)$product["price"], ENT_QUOTES, "UTF-8") ?>"
+                                    data-pt-stock="<?= htmlspecialchars((string)$product["stock"], ENT_QUOTES, "UTF-8") ?>"
+                                    data-pt-unit="<?= htmlspecialchars((string)$product["unit"], ENT_QUOTES, "UTF-8") ?>"
+                                    data-pt-status="<?= htmlspecialchars((string)$product["status"], ENT_QUOTES, "UTF-8") ?>"
+                                    data-pt-image="<?= htmlspecialchars((string)($product["image"] ?? ""), ENT_QUOTES, "UTF-8") ?>"
+                                    data-pt-created-at="<?= htmlspecialchars((string)($product["created_at"] ?? ""), ENT_QUOTES, "UTF-8") ?>"
                                     class="cursor-pointer transition hover:bg-green-50"
                                     >
                                     <td class="whitespace-nowrap p-4 font-medium text-gray-500">
@@ -744,13 +746,11 @@ document.querySelectorAll("[data-product-row]").forEach(row => {
     });
 });
 
-// EDIT FULL PRODUCT DETAILS (category, meat/cut name, description, etc.)
 editButton.addEventListener("click", function() {
     if (!selectedRow) return;
     window.location.href = "products.php?edit=" + selectedRow.dataset.productId;
 });
 
-// DELETE SELECTED PRODUCT (modal confirmation instead of native confirm)
 deleteButton.addEventListener("click", function() {
     if (!selectedRow) return;
 
@@ -766,16 +766,123 @@ deleteButton.addEventListener("click", function() {
         danger: true,
         onConfirm: function() {
             deleteIdInput.value = productId;
+            if (typeof deleteForm.requestSubmit === "function") {
+                try {
+                    deleteForm.requestSubmit();
+                    return;
+                } catch (error) {
+                    // Fall through to the legacy submit below.
+                }
+            }
             deleteForm.submit();
         }
     });
 });
 
-// Product writes are kept on the device and written to the database
-// automatically once there is a real connection. The small status pill shows
-// anything still waiting. Offline edits only carry the fields the owner
-// actually changed; the server rechecks those fields against its own copy
-// before applying them, so a newer change on another device is not lost.
+// OFFLINE DELETE: the hidden form still submits normally when connected. When
+// the real connectivity gate fails, the delete is stored in the outbox with a
+// full snapshot so the server can refuse to replay a stale delete later.
+(function () {
+    var busy = false;
+
+    function queueKey() {
+        if (window.crypto && crypto.randomUUID) {
+            return crypto.randomUUID();
+        }
+        return "d" + Date.now() + "-" + Math.random().toString(36).slice(2, 12);
+    }
+
+    function expectedSnapshot(row) {
+        var data = row.dataset;
+        return {
+            category: data.ptCategory || "",
+            name: data.ptName || data.productName || "",
+            description: data.ptDescription || "",
+            price: data.ptPrice || "",
+            stock: data.ptStock || "",
+            unit: data.ptUnit || "",
+            status: data.ptStatus || "",
+            image: data.ptImage || "",
+            created_at: data.ptCreatedAt || ""
+        };
+    }
+
+    function notify(title, text, type) {
+        if (window.PTModal && typeof window.PTModal.alert === "function") {
+            window.PTModal.alert({
+                title: title,
+                message: text,
+                type: type || "success"
+            });
+            return;
+        }
+        selectionMessage.textContent = text;
+    }
+
+    deleteForm.addEventListener("submit", function (event) {
+        if (deleteForm.dataset.ptHandled === "1" || busy) return;
+        if (!window.PTOfflineQueue || !window.PTOnline) return;
+
+        event.preventDefault();
+        busy = true;
+
+        window.PTOnline.resolve().then(function (online) {
+            if (online) {
+                window.PTOnline.submitNaturally(deleteForm);
+                return null;
+            }
+
+            var productId = parseInt(deleteIdInput.value, 10);
+            if (!(productId > 0) || !selectedRow) {
+                notify("Cannot queue delete", "Select a product first.", "error");
+                return null;
+            }
+
+            var expected = expectedSnapshot(selectedRow);
+            if (!expected.name) {
+                notify("Cannot queue delete", "This product could not be read. Refresh the page and try again.", "error");
+                return null;
+            }
+
+            return window.PTOfflineQueue.all().then(function (entries) {
+                var duplicate = (entries || []).some(function (entry) {
+                    return entry.kind === "product_delete" &&
+                        String(entry.payload && entry.payload.product_id) === String(productId);
+                });
+
+                if (duplicate) {
+                    notify(
+                        "Already waiting",
+                        "A delete for Product #" + productId + " is already waiting to sync.",
+                        "error"
+                    );
+                    return null;
+                }
+
+                return window.PTOfflineQueue.enqueue({
+                    kind: "product_delete",
+                    payload: {
+                        action: "delete",
+                        idempotency_key: queueKey(),
+                        product_id: productId,
+                        name: expected.name,
+                        expected: expected
+                    }
+                }).then(function () {
+                    notify(
+                        "Saved offline",
+                        "Product #" + productId + " will be deleted when the connection returns."
+                    );
+                });
+            });
+        }).catch(function () {
+            notify("Unable to save offline", "Could not queue this delete. Please try again.", "error");
+        }).then(function () {
+            busy = false;
+        });
+    });
+}());
+
 (function () {
     var form = document.getElementById("productForm");
     if (!form) return;

@@ -18,7 +18,8 @@
         order: 'api/offline-order.php',
         message: 'api/offline-message.php',
         product: 'api/offline-product.php',
-        product_update: 'api/offline-product.php'
+        product_update: 'api/offline-product.php',
+        product_delete: 'api/offline-product.php'
     };
 
     function endpoint(kind) {

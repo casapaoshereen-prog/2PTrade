@@ -1,5 +1,5 @@
 <?php
-/** Replays product adds and edits that the owner made while offline. */
+/** Replays product adds, edits and deletes that the owner made while offline. */
 require_once __DIR__ . '/../config/bootstrap.php';
 require_role(['owner']);
 require_once __DIR__ . '/../config/database.php';
@@ -46,6 +46,18 @@ function prod_text_length(string $value): int
     return function_exists('mb_strlen') ? mb_strlen($value) : strlen($value);
 }
 
+function prod_text_value(mixed $value): string
+{
+    if (is_string($value)) {
+        return $value;
+    }
+    if (is_int($value) || is_float($value)) {
+        return (string) $value;
+    }
+
+    return '';
+}
+
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     prod_json_out(['ok' => true, 'csrf_token' => $_SESSION['csrf_token'] ?? '']);
 }
@@ -64,7 +76,7 @@ if (!verify_csrf_request(false)) {
 }
 
 $action = strtolower(trim(is_string($data['action'] ?? null) ? $data['action'] : 'add'));
-if (!in_array($action, ['add', 'update'], true)) {
+if (!in_array($action, ['add', 'update', 'delete'], true)) {
     prod_fail(['error' => 'Invalid offline product action.']);
 }
 
@@ -131,6 +143,136 @@ if ($action === 'add') {
         }
         error_log('Offline product replay error: ' . $e->getMessage());
         prod_fail(['error' => 'Unable to sync this product right now.'], 500);
+    }
+}
+
+// DELETE: the queued snapshot is compared with the whole server row before a
+// delete is replayed. If anything changed on another device, the stale delete
+// is reported as a conflict instead of removing newer data.
+if ($action === 'delete') {
+    $productId = 0;
+    $idValue = $data['product_id'] ?? null;
+    if ((is_int($idValue) || is_string($idValue)) && ctype_digit((string) $idValue)) {
+        $productId = (int) $idValue;
+    }
+
+    $expectedRaw = $data['expected'] ?? null;
+    $deleteFields = [
+        'category', 'name', 'description', 'price', 'stock',
+        'unit', 'status', 'image', 'created_at',
+    ];
+
+    if (
+        $productId <= 0 ||
+        !is_array($expectedRaw) ||
+        count($expectedRaw) !== count($deleteFields) ||
+        count(array_diff(array_keys($expectedRaw), $deleteFields)) > 0
+    ) {
+        prod_fail(['error' => 'Invalid offline product delete.']);
+    }
+
+    $expected = [];
+    foreach ($deleteFields as $field) {
+        $expected[$field] = prod_text_value($expectedRaw[$field] ?? null);
+    }
+
+    if (
+        !in_array($expected['category'], ['Chicken', 'Pork'], true) ||
+        !in_array($expected['unit'], ['kg', 'piece'], true) ||
+        !in_array($expected['status'], ['Available', 'Unavailable'], true) ||
+        $expected['name'] === '' || prod_text_length($expected['name']) > 100 ||
+        parse_nonnegative_amount($expected['price']) === null ||
+        parse_nonnegative_amount($expected['stock']) === null
+    ) {
+        prod_fail(['error' => 'Invalid offline product delete.']);
+    }
+
+    $name = $expected['name'];
+
+    try {
+        $existing = known_offline_key($pdo, $key, 'product_delete');
+        if ($existing > 0) {
+            prod_json_out(['ok' => true, 'duplicate' => true, 'product_id' => $existing]);
+        }
+
+        $pdo->beginTransaction();
+
+        $stmt = $pdo->prepare("
+            SELECT category, name, description, price, stock, unit,
+                   image, status, created_at
+            FROM products
+            WHERE id = ?
+            FOR UPDATE
+        ");
+        $stmt->execute([$productId]);
+        $current = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$current) {
+            // Already gone: remember the key so a delayed replay of the same
+            // offline delete stays successful and harmless.
+            remember_offline_key($pdo, $key, 'product_delete', $productId);
+            $pdo->commit();
+
+            audit_log('offline_product_deleted', [
+                'product_id' => $productId,
+                'name' => $name,
+                'already_missing' => true,
+            ]);
+
+            prod_json_out([
+                'ok' => true,
+                'product_id' => $productId,
+                'already_missing' => true,
+            ]);
+        }
+
+        foreach ($deleteFields as $field) {
+            $matches = in_array($field, ['price', 'stock'], true)
+                ? prod_same_amount($expected[$field], $current[$field])
+                : $expected[$field] === prod_text_value($current[$field] ?? null);
+
+            if (!$matches) {
+                $pdo->rollBack();
+                prod_fail([
+                    'ok' => false,
+                    'conflict' => true,
+                    'field' => $field,
+                    'error' => 'This product changed while you were offline. Review it and try again.',
+                    'product_id' => $productId,
+                ], 409);
+            }
+        }
+
+        $stmt = $pdo->prepare('DELETE FROM products WHERE id = ?');
+        $stmt->execute([$productId]);
+
+        remember_offline_key($pdo, $key, 'product_delete', $productId);
+        $pdo->commit();
+
+        audit_log('offline_product_deleted', [
+            'product_id' => $productId,
+            'name' => $name,
+        ]);
+
+        prod_json_out([
+            'ok' => true,
+            'product_id' => $productId,
+            'duplicate' => false,
+        ]);
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+
+        // Two identical replays can race past the early key check. Treat a
+        // duplicate key as an already successful sync instead of a failure.
+        $existing = known_offline_key($pdo, $key, 'product_delete');
+        if ($existing > 0) {
+            prod_json_out(['ok' => true, 'duplicate' => true, 'product_id' => $existing]);
+        }
+
+        error_log('Offline product delete error: ' . $e->getMessage());
+        prod_fail(['error' => 'Unable to sync this product delete right now.'], 500);
     }
 }
 
