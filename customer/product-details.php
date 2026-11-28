@@ -371,6 +371,9 @@ if ($storedImage !== "" && is_file(__DIR__ . "/../uploads/" . $storedImage)) {
                     class="mt-5 space-y-5"
                     data-price="<?= htmlspecialchars((string) $product["price"], ENT_QUOTES, "UTF-8") ?>"
                     data-max="<?= htmlspecialchars((string) $product["stock"], ENT_QUOTES, "UTF-8") ?>"
+                    data-product-id="<?= (int) $product["id"] ?>"
+                    data-product-name="<?= htmlspecialchars((string) $product["name"], ENT_QUOTES, "UTF-8") ?>"
+                    data-product-unit="<?= htmlspecialchars((string) $product["unit"], ENT_QUOTES, "UTF-8") ?>"
                 >
                     <?= csrf_field() ?>
 
@@ -485,6 +488,45 @@ if ($storedImage !== "" && is_file(__DIR__ . "/../uploads/" . $storedImage)) {
         maxButton.addEventListener("click", function () {
             quantityInput.value = String(maxStock);
             updateEstimatedTotal();
+        });
+
+        // Offline Buy Now cannot post to the server. Save the selection on the
+        // device and open the prefetched checkout template instead.
+        form.addEventListener("submit", function (event) {
+            if (form.dataset.ptHandled === "1") return;
+            if (!window.PTOfflineCart || !window.PTOnline) return;
+
+            event.preventDefault();
+            var submitter = event.submitter;
+            var button = form.querySelector('button[type="submit"]');
+            if (button) button.disabled = true;
+
+            window.PTOnline.resolve().then(function (online) {
+                if (online) {
+                    window.PTOnline.submitNaturally(form, submitter);
+                    return;
+                }
+
+                var quantity = parseFloat(quantityInput.value);
+                if (!(quantity > 0) || quantity > maxStock) {
+                    if (button) button.disabled = false;
+                    return;
+                }
+
+                form.dataset.ptHandled = "1";
+                window.PTOfflineCart.set({
+                    product_id: parseInt(form.dataset.productId || "0", 10),
+                    name: form.dataset.productName || "Product",
+                    price: form.dataset.price || "0",
+                    unit: form.dataset.productUnit || "",
+                    quantity: quantity
+                }).then(function () {
+                    window.location.href = new URL("checkout.php?offline=1", document.baseURI).href;
+                }).catch(function () {
+                    form.dataset.ptHandled = "";
+                    if (button) button.disabled = false;
+                });
+            });
         });
 
         updateEstimatedTotal();

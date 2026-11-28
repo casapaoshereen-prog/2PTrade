@@ -2,7 +2,7 @@
 // asset URLs from that scope. This works at a domain root (Render), in a
 // subfolder (Laragon /2ptrade1/), and behind a tunnel.
 const APP_BASE = new URL(self.registration.scope || self.location.href).pathname;
-const CACHE_NAME = '2ptrade-pwa-v20';
+const CACHE_NAME = '2ptrade-pwa-v21';
 const APP_PREFIX = '2ptrade-';
 
 const LOGIN_URL = APP_BASE + 'login.php';
@@ -17,8 +17,10 @@ const CORE_ASSETS = [
     APP_BASE + 'js/pwa-register.js',
     APP_BASE + 'js/connectivity.js',
     APP_BASE + 'js/offline-queue.js',
+    APP_BASE + 'js/offline-cart.js',
     APP_BASE + 'js/offline-ui.js',
     APP_BASE + 'js/push.js',
+    APP_BASE + 'js/offline-prefetch.js',
     APP_BASE + 'api/catalog.php',
     APP_BASE + 'pwa-icons/icon-192.png',
     APP_BASE + 'pwa-icons/icon-512.png',
@@ -30,12 +32,17 @@ const CORE_ASSETS = [
 // Anything listed here can be served cache-first once it has been fetched.
 const STATIC_ASSETS = [
     LOGIN_URL,
+    // Customer pages prefetched for offline Buy Now and checkout.
+    APP_BASE + 'customer/product-details.php',
+    APP_BASE + 'customer/checkout.php',
     APP_BASE + 'css/output.css',
     APP_BASE + 'js/pwa-register.js',
     APP_BASE + 'js/connectivity.js',
     APP_BASE + 'js/offline-queue.js',
+    APP_BASE + 'js/offline-cart.js',
     APP_BASE + 'js/offline-ui.js',
     APP_BASE + 'js/push.js',
+    APP_BASE + 'js/offline-prefetch.js',
     APP_BASE + 'api/catalog.php',
     APP_BASE + 'pwa-icons/icon-192.png',
     APP_BASE + 'pwa-icons/icon-512.png',

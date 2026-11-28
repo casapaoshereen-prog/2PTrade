@@ -6,12 +6,16 @@ verify_csrf_request();
 require_once __DIR__ . '/../config/database.php';
 
 // CHECK CART
-if (empty($_SESSION["cart"])) {
+// The offline template is prefetched while the user is online. It renders an
+// empty server cart on purpose; JavaScript fills it from the local offline cart.
+$isOfflineTemplate = isset($_GET["offline"]) && $_GET["offline"] === "1";
+
+if (empty($_SESSION["cart"]) && !$isOfflineTemplate) {
     header("Location: home.php");
     exit;
 }
 
-$cart = $_SESSION["cart"];
+$cart = $isOfflineTemplate ? [] : $_SESSION["cart"];
 $message = "";
 $customerName = $_SESSION["name"] ?? "Customer";
 
@@ -524,7 +528,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
                 Order Summary
             </h2>
 
-            <div class="space-y-4">
+            <div id="checkoutItems" class="space-y-4">
                 <?php if (count($cartProducts) === 0): ?>
                     <p class="text-sm text-gray-600">
                         Your cart items are no longer available. Please return to shopping and choose a product.
@@ -575,12 +579,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
             <div class="mt-6 space-y-2 border-t border-gray-200 pt-5">
                 <div class="flex items-center justify-between text-sm text-gray-600">
                     <span>Items Subtotal</span>
-                    <span>₱<?= number_format($subtotalAmount, 2) ?></span>
+                    <span id="checkoutSubtotal">₱<?= number_format($subtotalAmount, 2) ?></span>
                 </div>
 
                 <div class="flex items-center justify-between text-sm text-gray-600">
                     <span>Delivery Fee</span>
-                    <span>₱<?= number_format($deliveryFee, 2) ?></span>
+                    <span id="checkoutDelivery">₱<?= number_format($deliveryFee, 2) ?></span>
                 </div>
 
                 <div class="flex items-center justify-between pt-3">
@@ -588,7 +592,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
                         Total Amount
                     </span>
 
-                    <span class="text-2xl font-bold text-green-800">
+                    <span id="checkoutTotal" class="text-2xl font-bold text-green-800">
                         ₱<?= number_format($totalAmount, 2) ?>
                     </span>
                 </div>
@@ -769,7 +773,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
                                                 Amount to Pay
                                             </p>
 
-                                            <p class="mt-1 text-2xl font-bold text-green-800">
+                                            <p id="gcashTotal" class="mt-1 text-2xl font-bold text-green-800">
                                                 ₱<?= number_format($totalAmount, 2) ?>
                                             </p>
 
@@ -821,7 +825,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
                 <div class="rounded-lg bg-gray-50 p-4">
                     <div class="flex items-center justify-between gap-3">
                         <span class="text-sm text-gray-600">Total to Pay</span>
-                        <span class="text-lg font-bold text-green-800">
+                        <span id="payTotal" class="text-lg font-bold text-green-800">
                             ₱<?= number_format($totalAmount, 2) ?>
                         </span>
                     </div>
@@ -973,6 +977,112 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
         JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
     ) ?>;
 
+    // When the offline template is opened, render the cart from localStorage.
+    // The server still recalculates every price and stock value on replay.
+    var offlineCartRendered = false;
+
+    function renderOfflineCart() {
+        var template = /[?&]offline=1/.test(location.search);
+        var container = document.getElementById("checkoutItems");
+
+        if (offlineCartRendered || !template || !container || !window.PTOfflineCart) return;
+
+        function money(value) {
+            return "₱" + Number(value).toLocaleString("en-PH", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            });
+        }
+
+        function textNode(className, text) {
+            var node = document.createElement("p");
+            node.className = className;
+            node.textContent = text;
+            return node;
+        }
+
+        function setText(id, text) {
+            var node = document.getElementById(id);
+            if (node) node.textContent = text;
+        }
+
+        window.PTOfflineCart.all().then(function (items) {
+            if (!items || items.length === 0) return;
+            offlineCartRendered = true;
+
+            container.textContent = "";
+
+            items.forEach(function (item) {
+                var quantity = parseFloat(item.quantity) || 0;
+                var price = parseFloat(item.price) || 0;
+                var unit = String(item.unit || "");
+                var subtotal = Math.round(price * quantity * 100) / 100;
+
+                var article = document.createElement("article");
+                article.className = "rounded-lg border border-gray-200 p-4";
+
+                var row = document.createElement("div");
+                row.className = "flex flex-col justify-between gap-3 sm:flex-row";
+
+                var left = document.createElement("div");
+                left.className = "min-w-0";
+
+                var name = document.createElement("h3");
+                name.className = "break-all font-semibold text-gray-900";
+                name.textContent = String(item.name || "Product");
+
+                left.appendChild(name);
+                left.appendChild(textNode(
+                    "mt-1 text-sm text-gray-500",
+                    money(price) + " / " + unit
+                ));
+                left.appendChild(textNode(
+                    "mt-1 text-sm text-gray-600",
+                    "Quantity: " + quantity + " " + unit
+                ));
+
+                var right = document.createElement("div");
+                right.className = "sm:text-right";
+                right.appendChild(textNode("text-xs text-gray-500", "Subtotal"));
+                right.appendChild(textNode("mt-1 font-bold text-gray-900", money(subtotal)));
+
+                row.appendChild(left);
+                row.appendChild(right);
+                article.appendChild(row);
+                container.appendChild(article);
+            });
+
+            var subtotalAmount = items.reduce(function (total, item) {
+                return total + (parseFloat(item.price) || 0) * (parseFloat(item.quantity) || 0);
+            }, 0);
+            subtotalAmount = Math.round(subtotalAmount * 100) / 100;
+            var totalAmount = Math.round((subtotalAmount + 50) * 100) / 100;
+
+            setText("checkoutSubtotal", money(subtotalAmount));
+            setText("checkoutDelivery", money(50));
+            setText("checkoutTotal", money(totalAmount));
+            setText("gcashTotal", money(totalAmount));
+            setText("payTotal", money(totalAmount));
+
+            window.PT_CHECKOUT_CART = items.map(function (item) {
+                return {
+                    id: parseInt(item.product_id, 10),
+                    name: String(item.name || "Product"),
+                    price: parseFloat(item.price) || 0,
+                    unit: String(item.unit || ""),
+                    quantity: parseFloat(item.quantity) || 0
+                };
+            });
+        }).catch(function () {});
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", renderOfflineCart);
+    } else {
+        renderOfflineCart();
+    }
+    window.addEventListener("load", renderOfflineCart);
+
     (function () {
         var checkoutForm = document.querySelector('form[enctype="multipart/form-data"]');
         if (!checkoutForm) return;
@@ -1023,6 +1133,9 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
 
                 window.PTOfflineQueue.enqueue({ kind: "order", payload: payload })
                     .then(function () {
+                        if (window.PTOfflineCart) {
+                            window.PTOfflineCart.clear().catch(function () {});
+                        }
                         var cartKey = "pt_cart_" + (window.PT_USER_ID || "guest");
                         try { localStorage.removeItem(cartKey); } catch (e) {}
                         window.location.href = "home.php";
