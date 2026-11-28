@@ -13,6 +13,7 @@
     var state = false;
     var pending = null;
     var retryTimer = null;
+    var failures = 0;
 
     // no-cors is enough: an opaque response still proves the request reached
     // the public internet. Several probes avoid a single provider outage.
@@ -29,9 +30,12 @@
         ).href;
     }
 
-    function emit() {
+    function emit(confirmed) {
         window.dispatchEvent(new CustomEvent('pt:connectivity', {
-            detail: { online: state }
+            detail: {
+                online: state,
+                confirmed: confirmed !== false
+            }
         }));
     }
 
@@ -91,10 +95,12 @@
                 if (timer) clearTimeout(timer);
                 state = online;
                 pending = null;
+                failures = online ? 0 : failures + 1;
 
                 // A cold start or a slow first probe can fail even though the
                 // app is reachable. Recheck soon instead of showing "offline"
-                // until the next 30-second interval.
+                // until the next 30-second interval. The first failure is not
+                // confirmed, so the status pill stays hidden.
                 if (!online) {
                     retryTimer = setTimeout(function () {
                         retryTimer = null;
@@ -102,7 +108,7 @@
                     }, 2500);
                 }
 
-                emit();
+                emit(online || failures >= 2);
                 return online;
             });
 
@@ -158,7 +164,8 @@
     window.addEventListener('online', check);
     window.addEventListener('offline', function () {
         state = false;
-        emit();
+        failures = 2;
+        emit(true);
     });
 
     setInterval(check, 30000);

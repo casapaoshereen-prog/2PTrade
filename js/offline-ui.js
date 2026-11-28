@@ -297,13 +297,22 @@
     }
 
     function onConnectivity(event) {
-        state.checked = true;
+        var detail = (event && event.detail) || {};
 
-        if (event && event.detail && typeof event.detail.online === 'boolean') {
-            state.online = event.detail.online;
+        if (typeof detail.online === 'boolean') {
+            state.online = detail.online;
         } else if (window.PTOnline) {
             state.online = window.PTOnline.isOnline();
         }
+
+        // Ignore the first failed probe. It is often just a cold start; a
+        // second confirmed failure is needed before showing "Offline".
+        if (!state.online && detail.confirmed === false) {
+            state.checked = false;
+        } else {
+            state.checked = true;
+        }
+
         render();
         cachedNote();
         refreshCounts();
