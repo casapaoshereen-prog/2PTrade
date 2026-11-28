@@ -20,6 +20,8 @@ $customerName = $_SESSION["name"] ?? "Customer";
 $gcashAccountName = "owner 2ptrade";
 $gcashNumber = "09919206931";
 
+$selectedPaymentMethod = $_POST["payment_method"] ?? "Cash on Delivery";
+
 // Read current prices from the database so a stale session cart can never
 // display (or be charged) an outdated total.
 $cartProducts = [];
@@ -656,94 +658,157 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
                 </div>
 
                 <div>
-                    <label for="payment_method"
-                           class="mb-2 block text-sm font-medium text-gray-700">
+                    <p class="mb-2 text-sm font-medium text-gray-700">
                         Payment Method
-                    </label>
+                    </p>
 
-                    <select
-                        id="payment_method"
-                        name="payment_method"
-                        required
-                        class="w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-green-600 focus:ring-2 focus:ring-green-100"
-                    >
-                        <option value="">Select Payment Method</option>
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <label
+                            data-payment-option="Cash on Delivery"
+                            class="block cursor-pointer rounded-lg border p-4 transition hover:border-green-600 <?= $selectedPaymentMethod === "Cash on Delivery" ? "border-green-700 bg-green-50" : "border-gray-200 bg-white" ?>"
+                        >
+                            <input
+                                type="radio"
+                                name="payment_method"
+                                value="Cash on Delivery"
+                                class="accent-green-700"
+                                <?= $selectedPaymentMethod === "Cash on Delivery" ? "checked" : "" ?>
+                            >
 
-                        <option value="Cash on Delivery"
-                            <?= (($_POST["payment_method"] ?? "") === "Cash on Delivery") ? "selected" : "" ?>>
-                            Cash on Delivery
-                        </option>
+                            <span class="mt-2 block font-semibold text-gray-900">
+                                Cash on Delivery
+                            </span>
 
-                        <option value="GCash"
-                            <?= (($_POST["payment_method"] ?? "") === "GCash") ? "selected" : "" ?>>
-                            GCash
-                        </option>
-                    </select>
+                            <span class="mt-1 block text-xs leading-5 text-gray-500">
+                                Pay in cash when your order arrives.
+                            </span>
+                        </label>
+
+                        <label
+                            data-payment-option="GCash"
+                            class="block cursor-pointer rounded-lg border p-4 transition hover:border-green-600 <?= $selectedPaymentMethod === "GCash" ? "border-green-700 bg-green-50" : "border-gray-200 bg-white" ?>"
+                        >
+                            <input
+                                type="radio"
+                                name="payment_method"
+                                value="GCash"
+                                class="accent-green-700"
+                                <?= $selectedPaymentMethod === "GCash" ? "checked" : "" ?>
+                            >
+
+                            <span class="mt-2 block font-semibold text-gray-900">
+                                GCash
+                            </span>
+
+                            <span class="mt-1 block text-xs leading-5 text-gray-500">
+                                Pay now using the QR code below.
+                            </span>
+                        </label>
+                    </div>
 
                     <!-- GCASH PAYMENT INSTRUCTIONS -->
                     <div id="gcashInstructions"
-                        class="hidden space-y-4 rounded-xl border border-blue-200 bg-blue-50 p-4">
+                        class="hidden mt-4 space-y-4 rounded-xl border border-blue-200 bg-blue-50 p-4">
 
-                        <div>
-                            <h3 class="text-lg font-bold text-gray-900">
-                                GCash Payment Instructions
-                            </h3>
-                            <p class="mt-1 text-sm text-gray-600">
-                                Scan the GCash QR code below and pay the exact amount.
-                            </p>
-                        </div>
+                        <div class="flex items-start gap-3">
+                            <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-green-700 text-sm font-bold text-white">
+                                1
+                            </span>
 
-                        <div class="rounded-lg bg-white p-4">
-                            <div class="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
-                                <img
-                                    src="../uploads/gcash-qr.png"
-                                    alt="GCash QR code for owner 2ptrade"
-                                    class="h-40 w-40 shrink-0 rounded-lg border border-gray-200 bg-white object-contain p-2"
-                                >
+                            <div class="min-w-0">
+                                <h3 class="font-semibold text-gray-900">
+                                    Scan the GCash QR code
+                                </h3>
 
-                                <div class="min-w-0 text-center sm:text-left">
+                                <p class="mt-1 text-sm leading-relaxed text-gray-600">
+                                    Open GCash, tap <strong>Scan</strong>, then pay to this account:
+                                </p>
+
+                                <div class="mt-3 rounded-lg bg-white p-3">
                                     <p class="text-sm font-semibold text-gray-900">
-                                        Scan this GCash QR code
+                                        <?= htmlspecialchars($gcashAccountName, ENT_QUOTES, "UTF-8") ?>
                                     </p>
 
-                                    <p class="mt-1 text-sm leading-relaxed text-gray-700">
-                                        Account:
-                                        <?= htmlspecialchars($gcashAccountName, ENT_QUOTES, "UTF-8") ?><br>
-                                        Number:
-                                        <?= htmlspecialchars($gcashNumber, ENT_QUOTES, "UTF-8") ?>
-                                    </p>
+                                    <div class="mt-1 flex items-center justify-between gap-3">
+                                        <p class="text-sm text-gray-700">
+                                            <?= htmlspecialchars($gcashNumber, ENT_QUOTES, "UTF-8") ?>
+                                        </p>
 
-                                    <p class="mt-2 text-xs leading-relaxed text-gray-500">
-                                        After paying, upload the GCash receipt screenshot below.
-                                    </p>
+                                        <button
+                                            type="button"
+                                            id="copyGcashNumber"
+                                            class="rounded-lg border border-blue-200 px-3 py-1 text-xs font-semibold text-blue-700 transition hover:bg-green-50"
+                                        >
+                                            Copy
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         </div>
 
-                        <div class="rounded-lg bg-white p-3">
-                            <p class="text-sm text-gray-600">Amount to Pay</p>
-                            <p class="text-2xl font-bold text-green-800">
-                                ₱<?= number_format($totalAmount, 2) ?>
-                            </p>
+                        <div class="rounded-lg bg-white p-4">
+                            <div class="flex items-start gap-3">
+                                <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-green-700 text-sm font-bold text-white">
+                                    2
+                                </span>
+
+                                <div class="min-w-0 flex-1">
+                                    <h3 class="font-semibold text-gray-900">
+                                        Pay the exact amount
+                                    </h3>
+
+                                    <div class="mt-3 flex flex-col items-center gap-4 sm:flex-row">
+                                        <img
+                                            src="../uploads/gcash-qr.png"
+                                            alt="GCash QR code for owner 2ptrade"
+                                            class="h-32 w-32 shrink-0 rounded-lg border border-gray-200 bg-white object-contain p-2"
+                                        >
+
+                                        <div class="text-left">
+                                            <p class="text-sm text-gray-600">
+                                                Amount to Pay
+                                            </p>
+
+                                            <p class="mt-1 text-2xl font-bold text-green-800">
+                                                ₱<?= number_format($totalAmount, 2) ?>
+                                            </p>
+
+                                            <p class="mt-2 text-xs leading-5 text-gray-500">
+                                                Screenshot your GCash receipt after paying.
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
 
-                        <div>
-                            <label for="payment_proof"
-                                class="mb-2 block text-sm font-semibold text-gray-800">
-                                Upload GCash Payment Screenshot
-                            </label>
+                        <div class="flex items-start gap-3">
+                            <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-green-700 text-sm font-bold text-white">
+                                3
+                            </span>
 
-                            <input
-                                type="file"
-                                id="payment_proof"
-                                name="payment_proof"
-                                accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-                                class="w-full rounded-lg border border-gray-300 bg-white p-3 text-sm"
-                            >
+                            <div class="min-w-0 flex-1">
+                                <h3 class="font-semibold text-gray-900">
+                                    Upload your receipt
+                                </h3>
 
-                            <p class="mt-1 text-xs text-gray-500">
-                                JPG, PNG, or WEBP only. Maximum file size: 5 MB.
-                            </p>
+                                <label for="payment_proof"
+                                    class="mt-2 block text-sm text-gray-600">
+                                    GCash payment screenshot
+                                </label>
+
+                                <input
+                                    type="file"
+                                    id="payment_proof"
+                                    name="payment_proof"
+                                    accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                                    class="mt-2 w-full rounded-lg border border-gray-300 bg-white p-3 text-sm"
+                                >
+
+                                <p id="paymentProofHint" class="mt-1 text-xs leading-5 text-gray-500">
+                                    JPG, PNG, or WEBP only. Maximum file size: 5 MB.
+                                </p>
+                            </div>
                         </div>
 
                         <p class="text-sm leading-relaxed text-blue-800">
@@ -751,8 +816,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
                             the transaction.
                         </p>
                     </div>
-
-
                 </div>
 
                 <div class="rounded-lg bg-gray-50 p-4">
@@ -821,12 +884,30 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
         }
     });
 
-    const paymentMethodSelect = document.getElementById("payment_method");
+    const paymentMethodInputs = document.querySelectorAll('input[name="payment_method"]');
+    const paymentOptions = document.querySelectorAll("[data-payment-option]");
     const gcashInstructions = document.getElementById("gcashInstructions");
     const paymentProofInput = document.getElementById("payment_proof");
+    const paymentProofHint = document.getElementById("paymentProofHint");
+
+    function selectedPaymentMethod() {
+        for (const input of paymentMethodInputs) {
+            if (input.checked) return input.value;
+        }
+        return "";
+    }
 
     function toggleGcashInstructions() {
-        const isGcash = paymentMethodSelect.value === "GCash";
+        const method = selectedPaymentMethod();
+        const isGcash = method === "GCash";
+
+        paymentOptions.forEach(function (option) {
+            const active = option.dataset.paymentOption === method;
+            option.classList.toggle("border-green-700", active);
+            option.classList.toggle("bg-green-50", active);
+            option.classList.toggle("border-gray-200", !active);
+            option.classList.toggle("bg-white", !active);
+        });
 
         gcashInstructions.classList.toggle("hidden", !isGcash);
         // A proof screenshot is only required once there is a real connection.
@@ -835,11 +916,50 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
             (!window.PTOnline || window.PTOnline.isOnline());
     }
 
-    paymentMethodSelect.addEventListener(
-        "change",
-        toggleGcashInstructions
-    );
+    paymentMethodInputs.forEach(function (input) {
+        input.addEventListener("change", toggleGcashInstructions);
+    });
     window.addEventListener("pt:connectivity", toggleGcashInstructions);
+
+    paymentProofInput.addEventListener("change", function () {
+        const file = paymentProofInput.files && paymentProofInput.files[0];
+        paymentProofHint.textContent = file
+            ? file.name + " · JPG, PNG, or WEBP only. Maximum file size: 5 MB."
+            : "JPG, PNG, or WEBP only. Maximum file size: 5 MB.";
+    });
+
+    const copyGcashNumber = document.getElementById("copyGcashNumber");
+    if (copyGcashNumber) {
+        copyGcashNumber.addEventListener("click", async function () {
+            const number = <?= json_encode(
+                $gcashNumber,
+                JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+            ) ?>;
+
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    await navigator.clipboard.writeText(number);
+                } else {
+                    const temp = document.createElement("textarea");
+                    temp.value = number;
+                    temp.setAttribute("readonly", "");
+                    temp.style.position = "absolute";
+                    temp.style.left = "-9999px";
+                    document.body.appendChild(temp);
+                    temp.select();
+                    document.execCommand("copy");
+                    temp.remove();
+                }
+
+                copyGcashNumber.textContent = "Copied";
+                setTimeout(function () {
+                    copyGcashNumber.textContent = "Copy";
+                }, 1500);
+            } catch (error) {
+                copyGcashNumber.textContent = "Try again";
+            }
+        });
+    }
 
     // Restore the correct display after form validation
     toggleGcashInstructions();

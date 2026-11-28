@@ -131,6 +131,17 @@ if ($unit === "piece" || $unit === "pieces") {
 } else {
     $stockUnit = $product["unit"];
 }
+
+// Use an uploaded product image when available, otherwise fall back to a
+// category image so the details page never shows a broken image.
+$storedImage = basename(trim((string) ($product["image"] ?? "")));
+if ($storedImage !== "" && is_file(__DIR__ . "/../uploads/" . $storedImage)) {
+    $productImage = "../uploads/" . rawurlencode($storedImage);
+} else {
+    $productImage = $product["category"] === "Pork"
+        ? "../uploads/pig.jpg"
+        : "../uploads/chicken.jpg";
+}
 ?>
 
 <!DOCTYPE html>
@@ -278,86 +289,118 @@ if ($unit === "piece" || $unit === "pieces") {
 
     <?= pt_notification_modal('', $message) ?>
 
-    <!-- PRODUCT CARD -->
-    <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+    <div class="grid grid-cols-1 gap-6 lg:grid-cols-5">
 
-        <div class="p-5 sm:p-8">
-
-            <div class="mb-5 flex flex-wrap items-center gap-3">
-                <span class="rounded-full bg-green-100 px-3 py-1 text-sm font-semibold text-green-800">
-                    <?= htmlspecialchars($product["category"]) ?>
-                </span>
-
-                <span class="rounded-full bg-blue-50 px-3 py-1 text-sm font-medium text-blue-700">
-                    Available
-                </span>
+        <!-- PRODUCT INFORMATION -->
+        <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm lg:col-span-3">
+            <div class="border-b border-gray-100 bg-green-50 p-6">
+                <img
+                    src="<?= htmlspecialchars($productImage, ENT_QUOTES, "UTF-8") ?>"
+                    alt="<?= htmlspecialchars($product["name"], ENT_QUOTES, "UTF-8") ?>"
+                    class="mx-auto h-32 w-full object-contain"
+                >
             </div>
 
-            <h2 class="break-all text-2xl font-bold text-gray-900 sm:text-3xl">
-                <?= htmlspecialchars($product["name"]) ?>
-            </h2>
-
-            <div class="mt-5 rounded-lg bg-green-50 p-4 sm:p-5">
-                <p class="text-sm font-medium text-gray-600">
-                    Price
-                </p>
-
-                <p class="mt-1 text-2xl font-bold text-green-800 sm:text-3xl">
-                    ₱<?= number_format((float) $product["price"], 2) ?>
-                    <span class="text-sm font-medium text-gray-600">
-                        / <?= htmlspecialchars($product["unit"]) ?>
+            <div class="p-5 sm:p-6">
+                <div class="mb-5 flex flex-wrap items-center gap-3">
+                    <span class="rounded-full bg-green-100 px-3 py-1 text-sm font-semibold text-green-800">
+                        <?= htmlspecialchars($product["category"]) ?>
                     </span>
-                </p>
+
+                    <span class="rounded-full bg-blue-50 px-3 py-1 text-sm font-medium text-blue-700">
+                        Available
+                    </span>
+                </div>
+
+                <h2 class="break-all text-2xl font-bold text-gray-900 sm:text-3xl">
+                    <?= htmlspecialchars($product["name"]) ?>
+                </h2>
+
+                <div class="mt-5 rounded-lg bg-green-50 p-4 sm:p-5">
+                    <p class="text-sm font-medium text-gray-600">
+                        Price
+                    </p>
+
+                    <p class="mt-1 text-2xl font-bold text-green-800 sm:text-3xl">
+                        ₱<?= number_format((float) $product["price"], 2) ?>
+                        <span class="text-sm font-medium text-gray-600">
+                            / <?= htmlspecialchars($product["unit"]) ?>
+                        </span>
+                    </p>
+                </div>
+
+                <!-- DESCRIPTION -->
+                <div class="mt-6">
+                    <h3 class="text-base font-semibold text-gray-900">
+                        Description
+                    </h3>
+
+                    <p class="mt-2 whitespace-pre-wrap break-all text-sm leading-6 text-gray-600">
+                        <?= htmlspecialchars($product["description"] ?? "No description available.") ?>
+                    </p>
+                </div>
+
+                <!-- STOCK -->
+                <div class="mt-6 border-t border-gray-200 pt-5">
+                    <p class="text-sm font-medium text-gray-600">
+                        Available Stock
+                    </p>
+
+                    <p class="mt-1 text-lg font-semibold text-gray-900">
+                        <?= htmlspecialchars($stockDisplay) ?>
+                        <?= htmlspecialchars($stockUnit) ?>
+                    </p>
+                </div>
             </div>
+        </section>
 
-            <!-- DESCRIPTION -->
-            <div class="mt-6">
-                <h3 class="text-base font-semibold text-gray-900">
-                    Description
-                </h3>
+        <!-- ORDER CARD -->
+        <section class="rounded-xl border border-gray-200 bg-white shadow-sm lg:col-span-2">
+            <div class="p-5 sm:p-6">
+                <h2 class="text-lg font-semibold text-gray-900">
+                    Order This Product
+                </h2>
 
-                <p class="mt-2 whitespace-pre-wrap break-all text-sm leading-6 text-gray-600">
-                    <?= htmlspecialchars($product["description"] ?? "No description available.") ?>
-                </p>
-            </div>
-
-            <!-- STOCK -->
-            <div class="mt-6 border-t border-gray-200 pt-5">
-                <p class="text-sm font-medium text-gray-600">
-                    Available Stock
+                <p class="mt-2 text-sm text-gray-600">
+                    Choose your quantity, then continue to checkout.
                 </p>
 
-                <p class="mt-1 text-lg font-semibold text-gray-900">
-                    <?= htmlspecialchars($stockDisplay) ?>
-                    <?= htmlspecialchars($stockUnit) ?>
-                </p>
-            </div>
-
-            <!-- BUY NOW FORM -->
-            <div class="mt-6 border-t border-gray-200 pt-6">
-                <h3 class="mb-4 text-lg font-semibold text-gray-900">
-                    Choose Quantity
-                </h3>
-
-                <form method="POST" class="space-y-5">
+                <form
+                    method="POST"
+                    id="buyNowForm"
+                    class="mt-5 space-y-5"
+                    data-price="<?= htmlspecialchars((string) $product["price"], ENT_QUOTES, "UTF-8") ?>"
+                    data-max="<?= htmlspecialchars((string) $product["stock"], ENT_QUOTES, "UTF-8") ?>"
+                >
                     <?= csrf_field() ?>
+
                     <div>
                         <label for="quantity"
                                class="mb-2 block text-sm font-medium text-gray-700">
                             Quantity (<?= htmlspecialchars($product["unit"]) ?>)
                         </label>
 
-                        <input
-                            type="number"
-                            id="quantity"
-                            name="quantity"
-                            min="0.01"
-                            max="<?= htmlspecialchars((string) $product["stock"]) ?>"
-                            step="0.01"
-                            value="1"
-                            required
-                            class="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none transition focus:border-green-600 focus:ring-2 focus:ring-green-100 sm:max-w-xs"
-                        >
+                        <div class="flex gap-3">
+                            <input
+                                type="number"
+                                id="quantity"
+                                name="quantity"
+                                min="0.01"
+                                max="<?= htmlspecialchars((string) $product["stock"]) ?>"
+                                step="0.01"
+                                value="1"
+                                required
+                                class="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none transition focus:border-green-600 focus:ring-2 focus:ring-green-100"
+                            >
+
+                            <button
+                                type="button"
+                                id="maxQuantity"
+                                class="shrink-0 rounded-lg border border-gray-300 bg-white px-4 py-3 font-semibold text-gray-700 transition hover:bg-gray-50"
+                            >
+                                Max
+                            </button>
+                        </div>
 
                         <p class="mt-2 text-xs text-gray-500">
                             Maximum available stock:
@@ -366,43 +409,87 @@ if ($unit === "piece" || $unit === "pieces") {
                         </p>
                     </div>
 
-                    <div class="flex flex-col gap-3 sm:flex-row">
+                    <div class="rounded-lg bg-green-50 p-4">
+                        <div class="flex items-center justify-between gap-3">
+                            <span class="text-sm text-gray-600">
+                                Estimated total
+                            </span>
 
-                        <button
-                            type="submit"
-                            name="buy_now"
-                            value="1"
-                            class="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-6 py-3 font-semibold text-white transition hover:bg-green-800 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2"
-                        >
-                            <svg class="h-5 w-5" fill="none" stroke="currentColor"
-                                 viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round"
-                                      stroke-width="2"
-                                      d="M3 3h2l2.5 12h10L20 7H6M9 20h.01M17 20h.01"/>
-                            </svg>
-                            Buy Now
-                        </button>
-
-                        <a
-                            href="message.php"
-                            class="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-6 py-3 font-semibold text-gray-700 transition hover:bg-gray-50"
-                        >
-                            <svg class="h-5 w-5" fill="none" stroke="currentColor"
-                                 viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round"
-                                      stroke-width="2"
-                                      d="M21 11.5a8.4 8.4 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.4 8.4 0 01-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.4 8.4 0 013.8-.9h.5a8.5 8.5 0 018 8v.5z"/>
-                            </svg>
-                            Message Owner
-                        </a>
+                            <span id="estimatedTotal" class="text-xl font-bold text-green-800">
+                                ₱0.00
+                            </span>
+                        </div>
                     </div>
+
+                    <button
+                        type="submit"
+                        name="buy_now"
+                        value="1"
+                        class="flex w-full items-center justify-center gap-2 rounded-lg bg-green-700 px-6 py-3 font-semibold text-white transition hover:bg-green-800 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2"
+                    >
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor"
+                             viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round"
+                                  stroke-width="2"
+                                  d="M3 3h2l2.5 12h10L20 7H6M9 20h.01M17 20h.01"/>
+                        </svg>
+                        Buy Now
+                    </button>
+
+                    <a
+                        href="message.php"
+                        class="flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-6 py-3 font-semibold text-gray-700 transition hover:bg-gray-50"
+                    >
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor"
+                             viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round"
+                                  stroke-width="2"
+                                  d="M21 11.5a8.4 8.4 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.4 8.4 0 01-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.4 8.4 0 013.8-.9h.5a8.5 8.5 0 018 8v.5z"/>
+                        </svg>
+                        Message Owner
+                    </a>
                 </form>
             </div>
+        </section>
 
-        </div>
-    </section>
+    </div>
 
 </main>
+
+<!-- PRODUCT ORDER CARD SCRIPT -->
+<script>
+    (function () {
+        const form = document.getElementById("buyNowForm");
+        if (!form) return;
+
+        const quantityInput = document.getElementById("quantity");
+        const estimatedTotal = document.getElementById("estimatedTotal");
+        const maxButton = document.getElementById("maxQuantity");
+        const price = parseFloat(form.dataset.price || "0");
+        const maxStock = parseFloat(form.dataset.max || "0");
+
+        function formatAmount(value) {
+            return "₱" + Number(value).toLocaleString("en-PH", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            });
+        }
+
+        function updateEstimatedTotal() {
+            const quantity = Math.max(0, parseFloat(quantityInput.value) || 0);
+            estimatedTotal.textContent = formatAmount(quantity * price);
+        }
+
+        quantityInput.addEventListener("input", updateEstimatedTotal);
+
+        maxButton.addEventListener("click", function () {
+            quantityInput.value = String(maxStock);
+            updateEstimatedTotal();
+        });
+
+        updateEstimatedTotal();
+    }());
+</script>
 
 <!-- SIDEBAR SCRIPT -->
 <script>
