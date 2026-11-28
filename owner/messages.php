@@ -6,6 +6,7 @@ verify_csrf_request();
 
 $ownerName = $_SESSION["name"] ?? "Owner";
 $notification = "";
+$notificationType = "success";
 
 if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["send_reply"])) {
     $customerId = filter_input(INPUT_POST, "customer_id", FILTER_VALIDATE_INT);
@@ -14,8 +15,10 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["send_reply"])) {
 
     if (!$customerId || $replyMessage === "") {
         $notification = "Please enter a valid reply.";
+        $notificationType = "error";
     } elseif (strlen($replyMessage) > 5000) {
         $notification = "Reply is too long. Please limit it to 5000 characters.";
+        $notificationType = "error";
     } else {
         try {
             // Check if this customer has an existing conversation.
@@ -29,6 +32,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["send_reply"])) {
 
             if ($conversationExists === 0) {
                 $notification = "Conversation not found.";
+                $notificationType = "error";
             } else {
                 $stmt = $pdo->prepare("
                     INSERT INTO messages
@@ -52,37 +56,46 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["send_reply"])) {
         } catch (Throwable $e) {
             error_log('messages: send_reply failed: ' . $e->getMessage());
             $notification = "Unable to send your reply right now. Please try again.";
+            $notificationType = "error";
         }
     }
 }
 
+// TiDB does not allow a subquery inside a JOIN ON clause. Keep the same
+// "latest message per customer" result using correlated SELECT subqueries.
 $stmt = $pdo->query("
     SELECT
         c.id AS customer_id,
         c.name AS customer_name,
-        stats.last_message_at,
-        latest.message AS last_message,
-        latest.sender_role AS last_sender
+        (
+            SELECT MAX(m.created_at)
+            FROM messages m
+            WHERE m.customer_id = c.id
+        ) AS last_message_at,
+        (
+            SELECT m.message
+            FROM messages m
+            WHERE m.customer_id = c.id
+            ORDER BY m.created_at DESC, m.id DESC
+            LIMIT 1
+        ) AS last_message,
+        (
+            SELECT m.sender_role
+            FROM messages m
+            WHERE m.customer_id = c.id
+            ORDER BY m.created_at DESC, m.id DESC
+            LIMIT 1
+        ) AS last_sender
 
     FROM users c
 
-    INNER JOIN (
-        SELECT customer_id, MAX(created_at) AS last_message_at
-        FROM messages
-        GROUP BY customer_id
-    ) stats
-        ON stats.customer_id = c.id
+    WHERE EXISTS (
+        SELECT 1
+        FROM messages m
+        WHERE m.customer_id = c.id
+    )
 
-    LEFT JOIN messages latest
-        ON latest.id = (
-            SELECT m2.id
-            FROM messages m2
-            WHERE m2.customer_id = c.id
-            ORDER BY m2.created_at DESC, m2.id DESC
-            LIMIT 1
-        )
-
-    ORDER BY stats.last_message_at DESC
+    ORDER BY last_message_at DESC, customer_id DESC
 ");
 
 $conversations = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -134,6 +147,7 @@ if ($selectedCustomerId) {
 
 if (isset($_GET["sent"]) && $_GET["sent"] === "1") {
     $notification = "Reply sent successfully.";
+    $notificationType = "success";
 }
 
 ?>
@@ -260,55 +274,79 @@ if (isset($_GET["sent"]) && $_GET["sent"] === "1") {
 <!-- Main Content -->
 <main class="px-4 pb-8 pt-24 sm:px-6 lg:px-8">
 
-    <!-- Page Heading -->
     <div class="mb-6">
-        <h1 class="text-2xl font-bold text-gray-800">Messages</h1>
-        <p class="mt-1 text-sm text-gray-500">
-            Manage conversations with your customers.
+        <h1 class="text-2xl font-bold text-gray-900 sm:text-3xl">
+            Messages
+        </h1>
+
+        <p class="mt-2 text-sm text-gray-600 sm:text-base">
+            Review customer conversations and reply from one place.
         </p>
     </div>
 
-    <!-- Notification -->
     <?php if ($notification !== ""): ?>
-        <div class="mb-4 rounded-lg border border-green-200 bg-green-100 p-3 text-sm font-medium text-green-800">
+        <div class="mb-4 rounded-lg border p-3 text-sm font-medium <?= $notificationType === "error" ? "border-red-200 bg-red-100 text-red-800" : "border-green-200 bg-green-100 text-green-800" ?>">
             <?= htmlspecialchars($notification, ENT_QUOTES, "UTF-8") ?>
         </div>
     <?php endif; ?>
 
-    <!-- Messenger Layout -->
     <div class="grid min-h-[calc(100dvh-180px)] grid-cols-1 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm lg:grid-cols-3">
 
         <!-- LEFT: Customer List -->
-        <section class="<?= $showMobileList ? 'block' : 'hidden' ?> border-b border-gray-200 lg:col-span-1 lg:block lg:border-b-0 lg:border-r">
+        <section class="<?= $showMobileList ? 'flex' : 'hidden' ?> min-h-[calc(100dvh-180px)] flex-col border-b border-gray-200 bg-white lg:col-span-1 lg:flex lg:border-b-0 lg:border-r">
 
             <div class="border-b border-gray-200 p-4">
-                <h2 class="text-lg font-bold text-gray-800">
-                    Customer Messages
-                </h2>
+                <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-green-100">
+                            <img src="../uploads/message.png" alt="" class="h-6 w-6 object-contain">
+                        </div>
 
-                <p class="mt-1 text-xs text-gray-500">
-                    <?= count($conversations) ?> conversation(s)
-                </p>
+                        <div class="min-w-0">
+                            <h2 class="truncate text-lg font-bold text-gray-800">
+                                Conversations
+                            </h2>
 
-                <!-- Search Customer -->
+                            <p class="text-xs text-gray-500">
+                                Customer messages in one place
+                            </p>
+                        </div>
+                    </div>
+
+                    <span class="shrink-0 rounded-full bg-green-100 px-3 py-1 text-xs font-semibold text-green-800">
+                        <?= count($conversations) ?>
+                    </span>
+                </div>
+
                 <div class="relative mt-4">
+                    <svg xmlns="http://www.w3.org/2000/svg"
+                         class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
+                         fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                        <circle cx="10.5" cy="10.5" r="6.5"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="m16 16 5 5"/>
+                    </svg>
+
                     <input
                         type="text"
                         id="searchCustomer"
-                        placeholder="Search customer..."
-                        class="w-full rounded-lg border border-gray-300 bg-gray-50 px-4 py-2.5 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-100"
+                        placeholder="Search name or message..."
+                        class="w-full rounded-lg border border-gray-300 bg-gray-50 px-4 py-2.5 pl-9 text-sm focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-100"
                     >
                 </div>
             </div>
 
-            <!-- Customer Conversation List -->
-            <div class="max-h-300px overflow-y-auto lg:max-h-550px" id="customerList">
+            <div id="customerList" class="max-h-[75vh] flex-1 overflow-y-auto">
                 <?php if (empty($conversations)): ?>
                     <div class="p-8 text-center">
-                        <p class="font-semibold text-gray-600">
+                        <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-green-100">
+                            <img src="../uploads/message.png" alt="" class="h-6 w-6 object-contain">
+                        </div>
+
+                        <p class="font-semibold text-gray-700">
                             No conversations yet
                         </p>
-                        <p class="mt-1 text-sm text-gray-400">
+
+                        <p class="mt-1 text-sm text-gray-500">
                             Customer messages will appear here.
                         </p>
                     </div>
@@ -319,7 +357,7 @@ if (isset($_GET["sent"]) && $_GET["sent"] === "1") {
                         $isSelected =
                             (int) $conversation["customer_id"] === $selectedCustomerId;
 
-                        $preview = $conversation["last_message"] ?? "";
+                        $preview = trim((string) ($conversation["last_message"] ?? ""));
 
                         if (strlen($preview) > 55) {
                             $preview = substr($preview, 0, 55) . "...";
@@ -328,12 +366,10 @@ if (isset($_GET["sent"]) && $_GET["sent"] === "1") {
 
                         <a
                             href="messages.php?customer_id=<?= (int) $conversation["customer_id"] ?>"
-                            class="customer-item flex items-center gap-3 border-b border-gray-100 p-4 transition hover:bg-green-50
-                            <?= $isSelected ? "bg-green-50 border-l-4 border-l-green-700" : "" ?>"
+                            class="customer-item flex items-center gap-3 border-b border-gray-100 p-4 transition hover:bg-green-50 <?= $isSelected ? "bg-green-50 border-l-4 border-l-green-700" : "" ?>"
                             data-name="<?= htmlspecialchars(strtolower($conversation["customer_name"]), ENT_QUOTES, "UTF-8") ?>"
+                            data-preview="<?= htmlspecialchars(strtolower($preview), ENT_QUOTES, "UTF-8") ?>"
                         >
-
-                            <!-- Customer Avatar -->
                             <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-green-100 text-lg font-bold text-green-800">
                                 <?= htmlspecialchars(
                                     strtoupper(substr($conversation["customer_name"], 0, 1)),
@@ -342,7 +378,6 @@ if (isset($_GET["sent"]) && $_GET["sent"] === "1") {
                                 ) ?>
                             </div>
 
-                            <!-- Customer Information -->
                             <div class="min-w-0 flex-1">
                                 <div class="flex items-center justify-between gap-2">
                                     <h3 class="truncate text-sm font-bold text-gray-800">
@@ -359,11 +394,13 @@ if (isset($_GET["sent"]) && $_GET["sent"] === "1") {
                                 </div>
 
                                 <p class="mt-1 truncate text-xs text-gray-500">
-                                    <?php if ($conversation["last_sender"] === "owner"): ?>
-                                        You:
-                                    <?php else: ?>
-                                        <?= htmlspecialchars($conversation["customer_name"], ENT_QUOTES, "UTF-8") ?>:
-                                    <?php endif; ?>
+                                    <span class="font-semibold text-gray-600">
+                                        <?php if ($conversation["last_sender"] === "owner"): ?>
+                                            You:
+                                        <?php else: ?>
+                                            <?= htmlspecialchars($conversation["customer_name"], ENT_QUOTES, "UTF-8") ?>:
+                                        <?php endif; ?>
+                                    </span>
 
                                     <?= htmlspecialchars($preview, ENT_QUOTES, "UTF-8") ?>
                                 </p>
@@ -375,13 +412,10 @@ if (isset($_GET["sent"]) && $_GET["sent"] === "1") {
         </section>
 
         <!-- RIGHT: Chat Conversation -->
-        <section class="<?= $showMobileList ? 'hidden' : 'flex' ?> min-h-[calc(100dvh-180px)] flex-col lg:col-span-2 lg:flex lg:min-h-600px">
+        <section class="<?= $showMobileList ? 'hidden' : 'flex' ?> min-h-[calc(100dvh-180px)] flex-col bg-gray-50 lg:col-span-2 lg:flex">
             <?php if ($selectedCustomer): ?>
 
-                <!-- Chat Header -->
                 <div class="flex items-center gap-3 border-b border-gray-200 bg-white p-4">
-
-                    <!-- Back Button: Mobile Only -->
                     <a
                         href="messages.php?view=list"
                         class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-700 hover:bg-gray-200 lg:hidden"
@@ -389,7 +423,7 @@ if (isset($_GET["sent"]) && $_GET["sent"] === "1") {
                     >
                         <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M15 19l-7-7 7-7"/>
+                                  d="M15 19l-7-7 7-7"/>
                         </svg>
                     </a>
 
@@ -401,35 +435,38 @@ if (isset($_GET["sent"]) && $_GET["sent"] === "1") {
                         ) ?>
                     </div>
 
-                    <div class="min-w-0">
+                    <div class="min-w-0 flex-1">
                         <h2 class="truncate text-lg font-bold text-gray-800">
                             <?= htmlspecialchars($selectedCustomer["customer_name"] ?? "Customer", ENT_QUOTES, "UTF-8") ?>
                         </h2>
 
-                        <p class="text-sm text-green-700">
-                            Customer
+                        <p class="text-xs text-green-700">
+                            Customer conversation
                         </p>
                     </div>
 
+                    <span class="hidden shrink-0 rounded-full bg-green-100 px-3 py-1 text-xs font-semibold text-green-800 sm:inline">
+                        Active
+                    </span>
                 </div>
 
-                <!-- Chat Messages -->
-                <div
-                    id="chatMessages"
-                    class="flex-1 space-y-5 overflow-y-auto bg-gray-50 p-4 sm:p-6"
-                >
+                <div id="chatMessages" class="max-h-[75vh] flex-1 space-y-5 overflow-y-auto bg-gray-50 p-4 sm:p-6">
                     <?php if (empty($chatMessages)): ?>
-                        <p class="mt-1 truncate text-sm text-gray-600">
-                            No messages in this conversation.
-                        </p>
+                        <div class="rounded-xl border border-gray-200 bg-white p-8 text-center">
+                            <p class="font-semibold text-gray-700">
+                                No messages in this conversation.
+                            </p>
+
+                            <p class="mt-1 text-sm text-gray-500">
+                                Reply below to start the conversation.
+                            </p>
+                        </div>
                     <?php else: ?>
                         <?php foreach ($chatMessages as $chat): ?>
                             <?php if ($chat["sender_role"] === "owner"): ?>
-
-                                <!-- Owner Message: Right Side -->
                                 <div class="flex justify-end">
                                     <div class="max-w-[85%] sm:max-w-[70%]">
-                                        <div class="rounded-2xl rounded-br-sm bg-green-700 px-5 py-3 text-base leading-relaxed text-white shadow-sm">
+                                        <div class="whitespace-pre-wrap break-all rounded-2xl rounded-br-sm bg-green-700 px-5 py-3 text-base leading-relaxed text-white shadow-sm">
                                             <?= nl2br(htmlspecialchars($chat["message"], ENT_QUOTES, "UTF-8")) ?>
                                         </div>
 
@@ -444,16 +481,13 @@ if (isset($_GET["sent"]) && $_GET["sent"] === "1") {
                                     </div>
                                 </div>
                             <?php else: ?>
-
-                                <!-- Customer Message: Left Side -->
                                 <div class="flex justify-start">
                                     <div class="max-w-[85%] sm:max-w-[70%]">
-
                                         <p class="mb-1 text-xs font-semibold text-gray-500">
                                             <?= htmlspecialchars($selectedCustomer["customer_name"], ENT_QUOTES, "UTF-8") ?>
                                         </p>
 
-                                        <div class="rounded-2xl rounded-bl-sm border border-gray-200 bg-white px-5 py-3 text-base leading-relaxed text-gray-800 shadow-sm">
+                                        <div class="whitespace-pre-wrap break-all rounded-2xl rounded-bl-sm border border-gray-200 bg-white px-5 py-3 text-base leading-relaxed text-gray-800 shadow-sm">
                                             <?= nl2br(htmlspecialchars($chat["message"], ENT_QUOTES, "UTF-8")) ?>
                                         </div>
 
@@ -471,10 +505,10 @@ if (isset($_GET["sent"]) && $_GET["sent"] === "1") {
                     <?php endif; ?>
                 </div>
 
-                <!-- Reply Form -->
                 <div class="border-t border-gray-200 bg-white p-4">
                     <form method="POST" class="flex items-end gap-3">
                         <?= csrf_field() ?>
+
                         <input
                             type="hidden"
                             name="customer_id"
@@ -484,7 +518,8 @@ if (isset($_GET["sent"]) && $_GET["sent"] === "1") {
                         <textarea
                             name="reply_message"
                             rows="2"
-                            placeholder="Type your message..."
+                            maxlength="5000"
+                            placeholder="Type your reply..."
                             required
                             class="min-w-0 flex-1 resize-none rounded-xl border border-gray-300 px-4 py-3 text-base text-gray-800 placeholder:text-gray-400 focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-100"
                         ></textarea>
@@ -495,45 +530,25 @@ if (isset($_GET["sent"]) && $_GET["sent"] === "1") {
                             class="flex shrink-0 items-center gap-2 rounded-xl bg-green-700 px-5 py-3 text-base font-semibold text-white transition hover:bg-green-800"
                             title="Send message"
                         >
-                            <svg
-                                class="h-5 w-5"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    d="M5 12h14m-7-7l7 7-7 7"
-                                />
-                            </svg>
+                            <img src="../uploads/message.png" alt="" class="h-5 w-5 object-contain">
                             <span class="hidden sm:inline">Send</span>
                         </button>
                     </form>
+
+                    <p class="mt-2 text-xs text-gray-500">
+                        Replies are limited to 5000 characters.
+                    </p>
                 </div>
             <?php else: ?>
-
-                <!-- No Conversation Selected -->
                 <div class="flex flex-1 flex-col items-center justify-center p-8 text-center">
                     <div class="mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-green-100">
-                        <svg
-                            class="h-10 w-10 text-green-700"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
-                        >
-                            <path
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                stroke-width="1.8"
-                                d="M21 11.5a8.4 8.4 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.4 8.4 0 01-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 01-.9-3.8A8.5 8.5 0 018.7 3.9a8.4 8.4 0 013.8-.9h.5a8.5 8.5 0 018 8v.5z"
-                            />
-                        </svg>
+                        <img src="../uploads/message.png" alt="" class="h-10 w-10 object-contain">
                     </div>
+
                     <h2 class="text-lg font-bold text-gray-800">
                         Your Messages
                     </h2>
+
                     <p class="mt-2 text-sm text-gray-500">
                         Select a customer from the list to view and reply to their messages.
                     </p>
@@ -542,6 +557,7 @@ if (isset($_GET["sent"]) && $_GET["sent"] === "1") {
         </section>
     </div>
 </main>
+
 
 <!-- Hamburger Menu Script -->
 <script>
@@ -582,10 +598,13 @@ if (isset($_GET["sent"]) && $_GET["sent"] === "1") {
 
             customerItems.forEach(function (item) {
                 const customerName = item.dataset.name || "";
+                const messagePreview = item.dataset.preview || "";
 
-                item.style.display = customerName.includes(searchValue)
-                    ? "flex"
-                    : "none";
+                item.style.display =
+                    customerName.includes(searchValue) ||
+                    messagePreview.includes(searchValue)
+                        ? "flex"
+                        : "none";
             });
         });
     }

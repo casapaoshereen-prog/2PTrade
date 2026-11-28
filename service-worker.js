@@ -2,7 +2,7 @@
 // asset URLs from that scope. This works at a domain root (Render), in a
 // subfolder (Laragon /2ptrade1/), and behind a tunnel.
 const APP_BASE = new URL(self.registration.scope || self.location.href).pathname;
-const CACHE_NAME = '2ptrade-pwa-v17';
+const CACHE_NAME = '2ptrade-pwa-v18';
 const APP_PREFIX = '2ptrade-';
 
 const LOGIN_URL = APP_BASE + 'login.php';
@@ -60,7 +60,10 @@ const STATIC_ASSETS = [
     APP_BASE + 'uploads/affordable price.jpg',
     APP_BASE + 'uploads/Fresh&Quality.png',
     APP_BASE + 'uploads/trusted supplier.jpg',
-    APP_BASE + 'uploads/gcash-qr.png'
+    APP_BASE + 'uploads/gcash-qr.png',
+    APP_BASE + 'uploads/add.png',
+    APP_BASE + 'uploads/edit.png',
+    APP_BASE + 'uploads/delete.png'
 ];
 
 // INSTALL

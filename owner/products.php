@@ -388,17 +388,20 @@ $showAddForm = is_string($addParam) && $addParam === "1";
 
                     <a href="products.php?add=1"
                     class="inline-flex items-center gap-2 rounded-lg bg-green-700 px-4 py-3 text-sm font-semibold text-white hover:bg-green-800">
-                        + Add Meat/Cut
+                        <img src="../uploads/add.png" alt="" class="h-5 w-5 object-contain">
+                        <span>Add Meat/Cut</span>
                     </a>
 
                     <button type="button" id="editSelectedButton" disabled
-                            class="rounded-lg border border-gray-300 px-4 py-3 text-sm font-semibold text-gray-400 disabled:cursor-not-allowed">
-                        Edit
+                            class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-3 text-sm font-semibold text-gray-400 disabled:cursor-not-allowed">
+                        <img src="../uploads/edit.png" alt="" class="h-5 w-5 object-contain">
+                        <span>Edit</span>
                     </button>
 
                     <button type="button" id="deleteSelectedButton" disabled
-                            class="rounded-lg border border-red-200 px-4 py-3 text-sm font-semibold text-gray-400 disabled:cursor-not-allowed">
-                        Delete
+                            class="inline-flex items-center gap-2 rounded-lg border border-red-200 px-4 py-3 text-sm font-semibold text-gray-400 disabled:cursor-not-allowed">
+                        <img src="../uploads/delete.png" alt="" class="h-5 w-5 object-contain">
+                        <span>Delete</span>
                     </button>
                 </div>
 
