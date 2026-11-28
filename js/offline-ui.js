@@ -17,6 +17,7 @@
         online: false,
         count: 0,
         failed: 0,
+        authBlocked: 0,
         syncing: false
     };
 
@@ -92,7 +93,7 @@
 
         panel.appendChild(element('p', [
             'margin:0 0 10px', 'color:#4b6b5e', 'font-size:12px'
-        ].join(';'), 'These send automatically when the connection returns.'));
+        ].join(';'), 'These send automatically when the connection and session are valid. Items needing sign-in stay here until you log in again.'));
 
         list = element('div', '', '');
         panel.appendChild(list);
@@ -135,6 +136,9 @@
         } else if (state.failed > 0) {
             color = '#dc2626';
             text = 'Needs attention';
+        } else if (state.authBlocked > 0) {
+            color = '#b45309';
+            text = 'Sign in to sync';
         }
 
         dot.style.background = color;
@@ -150,8 +154,28 @@
         return 'Action';
     }
 
+    function isAuthBlocked(entry) {
+        return entry.status === 'needs_auth' || entry.status === 'blocked_auth';
+    }
+
     function needsAttention(entry) {
-        return entry.status === 'failed' || entry.status === 'conflict';
+        return entry.status === 'failed' ||
+            entry.status === 'conflict' ||
+            isAuthBlocked(entry);
+    }
+
+    function statusLabel(entry) {
+        if (entry.status === 'conflict') return 'Review';
+        if (entry.status === 'needs_auth') return 'Sign in to sync';
+        if (entry.status === 'blocked_auth') return 'Different account';
+        if (entry.status === 'failed') return 'Needs attention';
+        return 'Waiting';
+    }
+
+    function statusColor(entry) {
+        if (isAuthBlocked(entry)) return '#b45309';
+        if (needsAttention(entry)) return '#dc2626';
+        return '#007c5a';
     }
 
     function retry(id) {
@@ -176,12 +200,16 @@
                 ].join(';'), 'Nothing is waiting.'));
                 state.count = 0;
                 state.failed = 0;
+                state.authBlocked = 0;
                 render();
                 return;
             }
 
             state.count = entries.length;
-            state.failed = entries.filter(needsAttention).length;
+            state.failed = entries.filter(function (entry) {
+                return entry.status === 'failed' || entry.status === 'conflict';
+            }).length;
+            state.authBlocked = entries.filter(isAuthBlocked).length;
 
             entries.forEach(function (entry) {
                 var card = element('div', [
@@ -198,8 +226,8 @@
                 top.appendChild(element('strong', '', kindLabel(entry.kind)));
                 top.appendChild(element('span', [
                     'font-size:11px', 'font-weight:700',
-                    'color:' + (attention ? '#dc2626' : '#007c5a')
-                ].join(';'), conflict ? 'Review' : (attention ? 'Needs attention' : 'Waiting')));
+                    'color:' + statusColor(entry)
+                ].join(';'), statusLabel(entry)));
 
                 card.appendChild(top);
 
@@ -230,7 +258,9 @@
 
                 if (attention && entry.error) {
                     card.appendChild(element('div', [
-                        'margin-top:5px', 'color:#b91c1c', 'font-size:12px'
+                        'margin-top:5px',
+                        'color:' + (isAuthBlocked(entry) ? '#b45309' : '#b91c1c'),
+                        'font-size:12px'
                     ].join(';'), entry.error));
                 }
 
@@ -270,7 +300,10 @@
         if (!window.PTOfflineQueue) return;
         window.PTOfflineQueue.all().then(function (entries) {
             state.count = entries ? entries.length : 0;
-            state.failed = (entries || []).filter(needsAttention).length;
+            state.failed = (entries || []).filter(function (entry) {
+                return entry.status === 'failed' || entry.status === 'conflict';
+            }).length;
+            state.authBlocked = (entries || []).filter(isAuthBlocked).length;
             render();
         }).catch(function () {});
     }
@@ -330,10 +363,93 @@
         refreshList();
     });
 
+    function clearPrivateCache() {
+        if (!('caches' in window)) return Promise.resolve();
+
+        return caches.keys().then(function (names) {
+            return Promise.all(names.filter(function (name) {
+                return name.indexOf('2ptrade-') === 0;
+            }).map(function (name) {
+                return caches.open(name).then(function (cache) {
+                    return cache.keys().then(function (requests) {
+                        return Promise.all(requests.filter(function (request) {
+                            var page = new URL(request.url).pathname;
+                            // Keep the offline shell and public assets; remove
+                            // any authenticated page response from older caches.
+                            return /(^|\/)(login\.php|customer\/|owner\/)/.test(page);
+                        }).map(function (request) {
+                            return cache.delete(request);
+                        }));
+                    });
+                });
+            }));
+        }).catch(function () {});
+    }
+
+    // Logout never deletes queued actions. They stay under this account's
+    // namespace and can sync after the same account signs in again.
+    function installLogoutWarning() {
+        document.addEventListener('submit', function (event) {
+            var form = event.target;
+            if (!form || form.tagName !== 'FORM') return;
+            if ((form.getAttribute('action') || '').indexOf('logout.php') === -1) return;
+            if (form.dataset.ptLogoutHandled === '1') return;
+
+            event.preventDefault();
+
+            if (window.PTOnline && !window.PTOnline.isOnline()) {
+                window.alert(
+                    'You are offline. Pending actions stay on this device. ' +
+                    'Connect to the internet, then log out.'
+                );
+                return;
+            }
+
+            function finish() {
+                // Only private, account-specific UI data is cleared here.
+                // The outbox is deliberately never touched.
+                var tasks = [clearPrivateCache()];
+
+                if (window.PTOfflineCart && typeof window.PTOfflineCart.clear === 'function') {
+                    tasks.push(window.PTOfflineCart.clear().catch(function () {}));
+                }
+
+                if (window.PTOfflineState && typeof window.PTOfflineState.clear === 'function') {
+                    tasks.push(window.PTOfflineState.clear().catch(function () {}));
+                }
+
+                Promise.all(tasks).then(function () {
+                    form.dataset.ptLogoutHandled = '1';
+                    form.submit();
+                }).catch(function () {
+                    form.dataset.ptLogoutHandled = '1';
+                    form.submit();
+                });
+            }
+
+            if (!window.PTOfflineQueue || typeof window.PTOfflineQueue.all !== 'function') {
+                finish();
+                return;
+            }
+
+            window.PTOfflineQueue.all().then(function (entries) {
+                var count = entries ? entries.length : 0;
+                if (count === 0 || window.confirm(
+                    'You have ' + count + ' action' + (count === 1 ? '' : 's') +
+                    ' waiting to sync. They will stay on this device for this ' +
+                    'account and are not sent by another account. Log out anyway?'
+                )) {
+                    finish();
+                }
+            }).catch(finish);
+        }, true);
+    }
+
     if (window.PTOnline) {
         state.online = window.PTOnline.isOnline();
     }
     render();
     cachedNote();
     refreshCounts();
+    installLogoutWarning();
 }());

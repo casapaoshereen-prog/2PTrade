@@ -2,20 +2,21 @@
 // asset URLs from that scope. This works at a domain root (Render), in a
 // subfolder (Laragon /2ptrade1/), and behind a tunnel.
 const APP_BASE = new URL(self.registration.scope || self.location.href).pathname;
-const CACHE_NAME = '2ptrade-pwa-v21';
+const CACHE_NAME = '2ptrade-pwa-v23';
 const APP_PREFIX = '2ptrade-';
 
 const LOGIN_URL = APP_BASE + 'login.php';
+const OFFLINE_SHELL_URL = APP_BASE + 'offline-shell.html';
 
-// Only the small public shell is pre-cached during install. Authenticated
-// pages are cached on demand the first time they are opened online, then
-// served from cache when offline. Fetching every app page during install was
-// slow and could leave the worker stuck in "installing".
+// Only public assets and the offline shell are pre-cached. Authenticated PHP
+// pages are never served from cache as if the user were still signed in;
+// offline navigation goes to the shell instead.
 const CORE_ASSETS = [
-    LOGIN_URL,
+    OFFLINE_SHELL_URL,
     APP_BASE + 'css/output.css',
     APP_BASE + 'js/pwa-register.js',
     APP_BASE + 'js/connectivity.js',
+    APP_BASE + 'js/offline-state.js',
     APP_BASE + 'js/offline-queue.js',
     APP_BASE + 'js/offline-cart.js',
     APP_BASE + 'js/offline-ui.js',
@@ -31,13 +32,11 @@ const CORE_ASSETS = [
 
 // Anything listed here can be served cache-first once it has been fetched.
 const STATIC_ASSETS = [
-    LOGIN_URL,
-    // Customer pages prefetched for offline Buy Now and checkout.
-    APP_BASE + 'customer/product-details.php',
-    APP_BASE + 'customer/checkout.php',
+    OFFLINE_SHELL_URL,
     APP_BASE + 'css/output.css',
     APP_BASE + 'js/pwa-register.js',
     APP_BASE + 'js/connectivity.js',
+    APP_BASE + 'js/offline-state.js',
     APP_BASE + 'js/offline-queue.js',
     APP_BASE + 'js/offline-cart.js',
     APP_BASE + 'js/offline-ui.js',
@@ -176,14 +175,28 @@ self.addEventListener('message', (event) => {
 });
 
 // FETCH
-async function cachedPage(cache, request) {
+function isProtectedPage(pathname) {
+    return pathname === LOGIN_URL ||
+        pathname.startsWith(APP_BASE + 'customer/') ||
+        pathname.startsWith(APP_BASE + 'owner/');
+}
+
+async function offlineFallback(cache, request) {
+    // Never replay cached authenticated HTML or a cached login form with a
+    // stale CSRF token. Offline users get a shell that only displays data
+    // already saved on the device and never claims an active session.
+    if (isProtectedPage(new URL(request.url).pathname)) {
+        const shell = await cache.match(OFFLINE_SHELL_URL);
+        if (shell) return shell;
+
+        return new Response('2PTrade is offline. Open the app again when you are online.', {
+            status: 503,
+            headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+        });
+    }
+
     const cached = await cache.match(request);
     if (cached) return cached;
-
-    // If an authenticated page has not been opened yet, go back to the
-    // cached login screen instead of a special offline page.
-    const login = await cache.match(LOGIN_URL);
-    if (login) return login;
 
     return new Response('2PTrade is unavailable.', {
         status: 503,
@@ -208,8 +221,16 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // App pages: network first, then the last successfully opened copy.
-    // This keeps login, dashboard, home and the sidebar usable offline.
+    // Private/account APIs always go to the network. Never serve or store a
+    // snapshot, verification response, CSRF token, or queued-action response
+    // from a service-worker cache.
+    if (/\/api\/offline-[^/]+\.php$/.test(url.pathname)) {
+        return;
+    }
+
+    // App pages are network first. Authenticated pages and the login form are
+    // deliberately not stored: offline navigation uses the honest shell, so no
+    // stale session or CSRF token can be replayed as if it were still valid.
     if (request.mode === 'navigate') {
         event.respondWith((async () => {
             const cache = await caches.open(CACHE_NAME);
@@ -217,25 +238,25 @@ self.addEventListener('fetch', (event) => {
             try {
                 const response = await fetch(request);
 
-                // Only store a real page response, never a redirect result.
+                const pathname = url.pathname;
                 if (
                     response.ok &&
                     response.type === 'basic' &&
-                    response.url === request.url
+                    response.url === request.url &&
+                    !isProtectedPage(pathname)
                 ) {
                     await cache.put(request, response.clone());
-                    return response;
                 }
 
                 // Some offline/proxy setups return 502-504 instead of failing
-                // the fetch. Use the cached app page in that case too.
+                // the fetch. Show the shell in that case too.
                 if (serverUnreachable(response)) {
-                    return await cachedPage(cache, request);
+                    return await offlineFallback(cache, request);
                 }
 
                 return response;
             } catch (error) {
-                return await cachedPage(cache, request);
+                return await offlineFallback(cache, request);
             }
         })());
 

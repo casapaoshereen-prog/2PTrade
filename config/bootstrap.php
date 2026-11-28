@@ -241,6 +241,62 @@ if (!function_exists('csrf_field')) {
     }
 }
 
+if (!function_exists('offline_account_id')) {
+    /**
+     * Stable, opaque namespace for an account's offline data.
+     *
+     * Requires OFFLINE_ID_SECRET. If it is missing or empty, no namespace is
+     * generated; offline features remain disabled. The secret is never logged
+     * or exposed, and the namespace is not used for authentication or
+     * authorization.
+     */
+    function offline_account_id(int $userId): string
+    {
+        static $warned = false;
+
+        if ($userId <= 0) {
+            return '';
+        }
+
+        $secret = env_value('OFFLINE_ID_SECRET');
+        if ($secret === null || $secret === '') {
+            if (!$warned) {
+                $warned = true;
+                error_log(
+                    'OFFLINE_ID_SECRET is not configured; offline account namespaces are disabled.'
+                );
+            }
+            return '';
+        }
+
+        return substr(hash_hmac('sha256', 'account:' . $userId, $secret), 0, 32);
+    }
+}
+
+if (!function_exists('offline_account_id_previous')) {
+    /**
+     * Previous namespace used by pending Phase A outbox entries.
+     *
+     * Only produced when OFFLINE_ID_SECRET_PREVIOUS is explicitly configured.
+     * Missing or empty configuration returns no namespace; no hardcoded secret
+     * is used. This pointer grants no access and is never used for
+     * authentication or authorization.
+     */
+    function offline_account_id_previous(int $userId): string
+    {
+        if ($userId <= 0) {
+            return '';
+        }
+
+        $secret = env_value('OFFLINE_ID_SECRET_PREVIOUS');
+        if ($secret === null || $secret === '') {
+            return '';
+        }
+
+        return substr(hash_hmac('sha256', 'account:' . $userId, $secret), 0, 32);
+    }
+}
+
 if (!function_exists('csrf_is_valid')) {
     /** Constant-time comparison; safe to unit test. */
     function csrf_is_valid(mixed $token): bool

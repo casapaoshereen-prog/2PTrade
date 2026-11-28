@@ -30,3 +30,22 @@ CREATE TABLE IF NOT EXISTS `offline_order_keys` (
     `customer_id` INT NOT NULL,
     `created_at` DATETIME NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Customer-scoped backstop for idempotency keys. The primary key already
+-- globally guarantees uniqueness; this is added conditionally because MySQL
+-- and TiDB do not support ADD UNIQUE KEY ... IF NOT EXISTS.
+SET @pt_add_offline_order_key_index = (
+    SELECT COUNT(*)
+    FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'offline_order_keys'
+      AND INDEX_NAME = 'uniq_offline_order_customer_key'
+);
+SET @pt_offline_order_key_sql = IF(
+    @pt_add_offline_order_key_index = 0,
+    'ALTER TABLE `offline_order_keys` ADD UNIQUE KEY `uniq_offline_order_customer_key` (`customer_id`, `idempotency_key`)',
+    'SELECT 1'
+);
+PREPARE pt_offline_order_key_stmt FROM @pt_offline_order_key_sql;
+EXECUTE pt_offline_order_key_stmt;
+DEALLOCATE PREPARE pt_offline_order_key_stmt;

@@ -1,16 +1,18 @@
 /*
  * 2PTrade offline outbox.
  *
- * Orders placed without a connection are stored in IndexedDB and replayed to
- * api/offline-order.php once the device is online again. The server always
- * recalculates prices and stock, so the client payload is only a request.
+ * Actions are stored in IndexedDB and replayed to the PHP API when a real
+ * internet connection and a valid server session are available. Entries are
+ * scoped by a stable, opaque account namespace issued by the server after
+ * authentication. That namespace is NOT a credential: require_role(), CSRF and
+ * the server-side customer/owner checks still decide what may be written.
  */
 (function () {
     'use strict';
 
     var DB_NAME = '2ptrade-offline';
     var STORE = 'outbox';
-    var VERSION = 1;
+    var VERSION = 2;
     var dbPromise = null;
     var flushing = false;
 
@@ -21,6 +23,57 @@
         product_update: 'api/offline-product.php',
         product_delete: 'api/offline-product.php'
     };
+
+    var REQUIRED_ROLE = {
+        order: 'customer',
+        message: 'customer',
+        product: 'owner',
+        product_update: 'owner',
+        product_delete: 'owner'
+    };
+
+    // Only the account namespace for the currently authenticated page is
+    // trusted. localStorage holds a pointer for display/debugging only; it is
+    // never used to authorize reads, writes, retries or submissions.
+    function accountId() {
+        var id = window.PT_OFFLINE_ACCOUNT_ID;
+        return typeof id === 'string' && id ? id : '';
+    }
+
+    // Current and previous namespaces. Both are server-derived opaque IDs;
+    // neither grants access. Entries with no accountId are never included.
+    function accountIds() {
+        var ids = [];
+        var current = accountId();
+        var previous = window.PT_OFFLINE_ACCOUNT_ID_PREVIOUS;
+
+        if (current) ids.push(current);
+        if (typeof previous === 'string' && previous && ids.indexOf(previous) === -1) {
+            ids.push(previous);
+        }
+
+        return ids;
+    }
+
+    function ownsEntry(entry) {
+        if (!entry || typeof entry.accountId !== 'string' || !entry.accountId) {
+            return false;
+        }
+        return accountIds().indexOf(entry.accountId) !== -1;
+    }
+
+    function verifiedIds(verify) {
+        var ids = [];
+        if (verify && verify.accountId) ids.push(verify.accountId);
+        if (
+            verify &&
+            verify.previousAccountId &&
+            ids.indexOf(verify.previousAccountId) === -1
+        ) {
+            ids.push(verify.previousAccountId);
+        }
+        return ids;
+    }
 
     function endpoint(kind) {
         var configured = (kind === 'order' && window.PT_OFFLINE_ORDER_URL)
@@ -45,12 +98,34 @@
 
             request.onupgradeneeded = function () {
                 var db = request.result;
-                if (!db.objectStoreNames.contains(STORE)) {
-                    db.createObjectStore(STORE, { keyPath: 'id', autoIncrement: true });
+                var upgradeTx = request.transaction;
+                var store = db.objectStoreNames.contains(STORE)
+                    ? upgradeTx.objectStore(STORE)
+                    : db.createObjectStore(STORE, { keyPath: 'id', autoIncrement: true });
+
+                if (!store.indexNames.contains('accountId')) {
+                    store.createIndex('accountId', 'accountId', { unique: false });
                 }
+
+                // Pre-namespace entries have no accountId, so they are not in
+                // the index and cannot be read or submitted by any account.
+                // They are deliberately not guessed: the first account to load
+                // this version is not necessarily the account that queued them.
             };
 
-            request.onsuccess = function () { resolve(request.result); };
+            request.onsuccess = function () {
+                var db = request.result;
+                // Another tab may need to upgrade this database. Release our
+                // connection instead of blocking it forever.
+                db.onversionchange = function () {
+                    db.close();
+                    dbPromise = null;
+                };
+                resolve(db);
+            };
+            request.onblocked = function () {
+                reject(new Error('Close other 2PTrade tabs and reload this page.'));
+            };
             request.onerror = function () { reject(request.error); };
         });
 
@@ -94,13 +169,12 @@
         }).catch(function () {});
     }
 
-    function clearLocalCart() {
+    function clearLocalCart(account) {
+        var id = account || accountId();
+        if (!id) return;
+
         try {
-            Object.keys(localStorage).forEach(function (key) {
-                if (key.indexOf('pt_cart_') === 0) {
-                    localStorage.removeItem(key);
-                }
-            });
+            localStorage.removeItem('pt_offline_cart_' + id);
         } catch (error) {}
     }
 
@@ -111,9 +185,23 @@
         entry.nextAttemptAt = Date.now() + Math.min(30000 * Math.pow(2, step), 240000);
     }
 
+    // Recoverable auth states. The original payload and accountId are kept,
+    // attempts are not incremented, and no failure backoff is applied.
+    function markAuthBlocked(entry, status, message) {
+        entry.status = status;
+        entry.error = message;
+        entry.nextAttemptAt = 0;
+    }
+
     var api = {
         enqueue: function (record) {
+            var account = accountId();
+            if (!account) {
+                return Promise.reject(new Error('Sign in again before saving an offline action.'));
+            }
+
             var entry = {
+                accountId: account,
                 kind: record.kind || 'order',
                 payload: record.payload || {},
                 createdAt: new Date().toISOString(),
@@ -135,39 +223,94 @@
         },
 
         all: function () {
-            return tx('readonly', function (store) {
-                var request = store.getAll();
-                request.onsuccess = function () { request.__entries = request.result || []; };
-                return {
-                    get __value() { return request.__entries; }
-                };
+            var ids = accountIds();
+            if (ids.length === 0) return Promise.resolve([]);
+
+            return Promise.all(ids.map(function (account) {
+                return tx('readonly', function (store) {
+                    var request = store.index('accountId').getAll(account);
+                    request.onsuccess = function () {
+                        request.__entries = request.result || [];
+                    };
+                    return {
+                        get __value() { return request.__entries; }
+                    };
+                });
+            })).then(function (lists) {
+                var entries = [];
+                lists.forEach(function (list) {
+                    (list || []).forEach(function (entry) { entries.push(entry); });
+                });
+                return entries.sort(function (a, b) {
+                    return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+                });
             });
         },
 
         count: function () {
-            return tx('readonly', function (store) {
-                var request = store.count();
-                request.onsuccess = function () { request.__num = request.result || 0; };
-                return {
-                    get __value() { return request.__num; }
-                };
+            var ids = accountIds();
+            if (ids.length === 0) return Promise.resolve(0);
+
+            return Promise.all(ids.map(function (account) {
+                return tx('readonly', function (store) {
+                    var request = store.index('accountId').count(account);
+                    request.onsuccess = function () {
+                        request.__num = request.result || 0;
+                    };
+                    return {
+                        get __value() { return request.__num; }
+                    };
+                });
+            })).then(function (counts) {
+                return counts.reduce(function (total, num) {
+                    return total + (Number(num) || 0);
+                }, 0);
             });
         },
 
         remove: function (id) {
+            var ids = accountIds();
+            if (ids.length === 0) return Promise.resolve(false);
+
             return tx('readwrite', function (store) {
-                store.delete(id);
-                return { __value: true };
-            }).then(function () {
-                notifyCount();
-                return true;
+                var result = { __value: false };
+                var request = store.get(id);
+
+                request.onsuccess = function () {
+                    var entry = request.result;
+                    if (entry && ids.indexOf(entry.accountId) !== -1) {
+                        store.delete(id);
+                        result.__value = true;
+                    }
+                };
+
+                return result;
+            }).then(function (removed) {
+                if (removed) notifyCount();
+                return removed;
             });
         },
 
         update: function (entry) {
+            if (!ownsEntry(entry)) {
+                return Promise.resolve(false);
+            }
+
+            var ids = accountIds();
+
             return tx('readwrite', function (store) {
-                store.put(entry);
-                return { __value: true };
+                var result = { __value: false };
+                var request = store.get(entry.id);
+
+                request.onsuccess = function () {
+                    var existing = request.result;
+                    if (existing && ids.indexOf(existing.accountId) !== -1) {
+                        store.put(entry);
+                        result.__value = true;
+                    }
+                };
+
+                return result;
             });
         },
 
@@ -195,24 +338,29 @@
         },
 
         flush: function () {
+            // No current namespace means no authenticated page: never submit.
+            if (!accountId()) {
+                return Promise.resolve({ synced: 0, failed: 0, authBlocked: 0 });
+            }
+
             // Never fall back to navigator.onLine: it is true on a LAN-only
             // connection, where a local database could be reachable but there
             // is no real internet yet.
             var online = window.PTOnline ? window.PTOnline.isOnline() : false;
 
             if (flushing || !online) {
-                return Promise.resolve({ synced: 0, failed: 0 });
+                return Promise.resolve({ synced: 0, failed: 0, authBlocked: 0 });
             }
 
             flushing = true;
             registerSync();
-            var result = { synced: 0, failed: 0 };
+            var result = { synced: 0, failed: 0, authBlocked: 0 };
 
             return api.all().then(function (allEntries) {
                 var now = Date.now();
                 var entries = (allEntries || []).filter(function (entry) {
-                    // A conflict needs a human review (or an explicit Retry),
-                    // never a silent replay of the same stale values.
+                    // Conflicts need a human review, never a silent replay.
+                    // Auth-blocked entries are eligible for re-verification.
                     return entry.status !== 'conflict' &&
                         (!entry.nextAttemptAt || entry.nextAttemptAt <= now);
                 });
@@ -222,81 +370,147 @@
                 }
 
                 emit('pt:sync-start', { count: entries.length });
-                var chain = Promise.resolve();
 
-                entries.forEach(function (entry) {
-                    chain = chain.then(function () {
-                        var url = endpoint(entry.kind);
-                        if (!ENDPOINTS[entry.kind]) {
-                            return null;
-                        }
+                function blockAll(status, message) {
+                    entries.forEach(function (entry) {
+                        markAuthBlocked(entry, status, message);
+                        result.authBlocked += 1;
+                    });
+                    return Promise.all(entries.map(function (entry) {
+                        return api.update(entry);
+                    }));
+                }
 
-                        return fetch(url, {
-                            method: 'GET',
-                            credentials: 'same-origin',
-                            cache: 'no-store'
-                        })
-                            .then(function (r) {
-                                if (!r.ok) {
-                                    throw new Error('Session expired. Please log in again.');
-                                }
-                                return r.json().catch(function () {
-                                    throw new Error('Session expired. Please log in again.');
-                                });
+                // Verify once before any POST. A failed verification never
+                // produces a write request to any replay endpoint.
+                if (
+                    !window.PTOfflineState ||
+                    typeof window.PTOfflineState.verify !== 'function'
+                ) {
+                    return blockAll('needs_auth', 'Unable to verify your session. Nothing was sent.');
+                }
+
+                return window.PTOfflineState.verify().then(function (verify) {
+                    if (!verify || !verify.ok) {
+                        var message = verify && verify.authRequired
+                            ? 'Session expired. Sign in again to sync.'
+                            : 'Unable to verify your session. Nothing was sent.';
+                        return blockAll('needs_auth', message);
+                    }
+
+                    var allowed = verifiedIds(verify);
+                    var chain = Promise.resolve();
+
+                    entries.forEach(function (entry) {
+                        chain = chain.then(function () {
+                            // The server-derived IDs decide which namespace may
+                            // be submitted. Different accounts have different IDs.
+                            if (allowed.indexOf(entry.accountId) === -1) {
+                                markAuthBlocked(
+                                    entry,
+                                    'blocked_auth',
+                                    'Sign in with the account that saved this action.'
+                                );
+                                result.authBlocked += 1;
+                                return api.update(entry);
+                            }
+
+                            if (
+                                REQUIRED_ROLE[entry.kind] &&
+                                REQUIRED_ROLE[entry.kind] !== verify.role
+                            ) {
+                                markAuthBlocked(
+                                    entry,
+                                    'blocked_auth',
+                                    'This action belongs to a different account role.'
+                                );
+                                result.authBlocked += 1;
+                                return api.update(entry);
+                            }
+
+                            if (!verify.csrfToken) {
+                                markAuthBlocked(
+                                    entry,
+                                    'needs_auth',
+                                    'Session expired. Please log in again.'
+                                );
+                                result.authBlocked += 1;
+                                return api.update(entry);
+                            }
+
+                            var url = endpoint(entry.kind);
+                            if (!ENDPOINTS[entry.kind]) {
+                                return null;
+                            }
+
+                            var body = Object.assign({}, entry.payload, {
+                                csrf_token: verify.csrfToken
+                            });
+
+                            return fetch(url, {
+                                method: 'POST',
+                                credentials: 'same-origin',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify(body)
                             })
-                            .then(function (info) {
-                                if (!info.ok || !info.csrf_token) {
-                                    throw new Error('Session expired. Please log in again.');
-                                }
-
-                                var body = Object.assign({}, entry.payload, {
-                                    csrf_token: info.csrf_token
-                                });
-
-                                return fetch(url, {
-                                    method: 'POST',
-                                    credentials: 'same-origin',
-                                    headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify(body)
-                                });
-                            })
-                            .then(function (r) { return r.json().catch(function () { return {}; }); })
-                            .then(function (response) {
-                                if (response.ok) {
-                                    if (entry.kind === 'order') {
-                                        clearLocalCart();
-                                    }
-                                    return api.remove(entry.id).then(function () {
-                                        result.synced += 1;
+                                .then(function (r) {
+                                    return r.json().catch(function () { return {}; }).then(function (data) {
+                                        return { status: r.status, data: data || {} };
                                     });
-                                }
+                                })
+                                .then(function (out) {
+                                    if (
+                                        out.status === 401 ||
+                                        out.status === 403 ||
+                                        out.data.auth_required === true
+                                    ) {
+                                        markAuthBlocked(
+                                            entry,
+                                            'needs_auth',
+                                            'Session expired. Please log in again.'
+                                        );
+                                        result.authBlocked += 1;
+                                        return api.update(entry);
+                                    }
 
-                                if (response.conflict === true || response.gone === true) {
-                                    entry.status = 'conflict';
-                                    entry.error = response.error || 'This action needs review.';
-                                    entry.attempts = (entry.attempts || 0) + 1;
-                                    entry.nextAttemptAt = 0;
+                                    var response = out.data;
+
+                                    if (response.ok) {
+                                        clearLocalCart(entry.accountId);
+                                        return api.remove(entry.id).then(function () {
+                                            result.synced += 1;
+                                        });
+                                    }
+
+                                    if (response.conflict === true || response.gone === true) {
+                                        entry.status = 'conflict';
+                                        entry.error = response.error || 'This action needs review.';
+                                        entry.attempts = (entry.attempts || 0) + 1;
+                                        entry.nextAttemptAt = 0;
+                                        result.failed += 1;
+                                        return api.update(entry);
+                                    }
+
+                                    entry.error = response.error || 'Server rejected this action.';
+                                    markFailed(entry);
                                     result.failed += 1;
                                     return api.update(entry);
-                                }
-
-                                entry.error = response.error || 'Server rejected this action.';
-                                markFailed(entry);
-                                result.failed += 1;
-                                return api.update(entry);
-                            })
-                            .catch(function (error) {
-                                entry.error = error && error.message
-                                    ? error.message
-                                    : 'Unable to reach the server.';
-                                markFailed(entry);
-                                result.failed += 1;
-                                return api.update(entry);
-                            });
+                                })
+                                .catch(function (error) {
+                                    entry.error = error && error.message
+                                        ? error.message
+                                        : 'Unable to reach the server.';
+                                    markFailed(entry);
+                                    result.failed += 1;
+                                    return api.update(entry);
+                                });
+                        });
                     });
-                });
 
-                return chain;
+                    return chain;
+                }).catch(function () {
+                    return blockAll('needs_auth', 'Unable to verify your session. Nothing was sent.');
+                });
             }).then(function () {
                 emit('pt:sync-result', result);
                 notifyCount();

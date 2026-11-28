@@ -30,23 +30,9 @@ if (ini_get("session.use_cookies")) {
 
 session_destroy();
 
-// The cached login page uses the last role to enter the app while offline.
-// Clear those hints on logout so the next launch starts at the login form.
-$cookiePath = app_base_path() ?: '/';
-$cookieOptions = [
-    'expires' => time() - 42000,
-    'path' => $cookiePath,
-    'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
-    'httponly' => false,
-    'samesite' => 'Lax',
-];
-setcookie('pt_offline_role', '', $cookieOptions);
-setcookie('pt_offline_username', '', $cookieOptions);
-
-// Short-lived flag: the login page clears localStorage copies too.
-setcookie('pt_offline_signed_out', '1', array_merge($cookieOptions, [
-    'expires' => time() + 300,
-]));
+// Pending outbox entries are deliberately NOT deleted here. They are scoped
+// to a stable account namespace by the client and remain synchronizable when
+// the same account logs in again. Only private snapshots are cleared by JS.
 
 audit_log('logout', ['user_id' => $logoutUserId]);
 

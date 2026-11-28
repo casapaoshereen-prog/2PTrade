@@ -112,7 +112,8 @@ CREATE TABLE IF NOT EXISTS `offline_order_keys` (
   `idempotency_key` VARCHAR(64) NOT NULL PRIMARY KEY,
   `order_id` BIGINT NOT NULL,
   `customer_id` INT NOT NULL,
-  `created_at` DATETIME NOT NULL
+  `created_at` DATETIME NOT NULL,
+  UNIQUE KEY `uniq_offline_order_customer_key` (`customer_id`, `idempotency_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 CREATE TABLE IF NOT EXISTS `chicken_batches` (

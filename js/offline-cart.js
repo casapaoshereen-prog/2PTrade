@@ -1,29 +1,50 @@
 /*
  * Small local cart used only when the device has no real connection.
  *
- * The normal cart stays in the PHP session. When offline, Buy Now cannot post
- * to the server, so the selected product is kept here and checkout renders it
- * from this list. Only public product details are stored; no credentials,
- * session tokens, or payment data are written to localStorage.
+ * The normal cart stays in the PHP session. The local copy is keyed by the
+ * stable account namespace issued by the server: it is not an auth token and
+ * cannot be used by a different account on the same device. Only public
+ * product details are stored; no credentials, session tokens, or payment data.
  */
 (function () {
     'use strict';
 
-    var KEY = 'pt_offline_cart';
+    var KEY_PREFIX = 'pt_offline_cart_';
 
-    function read() {
+    function accountId() {
+        return typeof window.PT_OFFLINE_ACCOUNT_ID === 'string'
+            ? window.PT_OFFLINE_ACCOUNT_ID
+            : '';
+    }
+
+    function key() {
+        var id = accountId();
+        return id ? KEY_PREFIX + id : '';
+    }
+
+    function readKey(storageKey) {
         try {
-            var raw = localStorage.getItem(KEY);
-            var parsed = JSON.parse(raw || '[]');
+            var parsed = JSON.parse(localStorage.getItem(storageKey) || '[]');
             return Array.isArray(parsed) ? parsed : [];
         } catch (error) {
             return [];
         }
     }
 
+    function read() {
+        var storageKey = key();
+        if (!storageKey) return [];
+        return readKey(storageKey);
+    }
+
     function write(items) {
+        var storageKey = key();
+        if (!storageKey) {
+            return Promise.reject(new Error('Sign in again before saving a local cart.'));
+        }
+
         try {
-            localStorage.setItem(KEY, JSON.stringify(items));
+            localStorage.setItem(storageKey, JSON.stringify(items));
             return Promise.resolve(true);
         } catch (error) {
             return Promise.reject(error);
@@ -79,27 +100,6 @@
 
     window.PTOfflineCart = api;
 
-    // Offline logout must still clear the locally kept role and cart.
-    document.addEventListener('submit', function (event) {
-        var form = event.target;
-        if (!form || form.tagName !== 'FORM') return;
-
-        var action = form.getAttribute('action') || '';
-        if (action.indexOf('logout.php') === -1) return;
-        if (window.PTOnline && window.PTOnline.isOnline()) return;
-
-        event.preventDefault();
-        api.clear().catch(function () {});
-
-        try {
-            Object.keys(localStorage).forEach(function (key) {
-                if (key.indexOf('pt_offline_') === 0 || key.indexOf('pt_cart_') === 0) {
-                    localStorage.removeItem(key);
-                }
-            });
-        } catch (error) {}
-
-        var base = window.PT_APP_BASE || document.baseURI;
-        window.location.replace(new URL('login.php', base).href);
-    });
+    // Logout is handled by offline-ui.js: it warns about pending actions,
+    // preserves the outbox, and clears only this account's private cart.
 }());

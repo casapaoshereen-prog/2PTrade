@@ -69,20 +69,9 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
 
                 csrf_rotate();
 
-                // Remember which app area this account uses so the cached
-                // login page can open the right dashboard while offline.
-                // JS-readable on purpose; it contains no credentials.
-                $cookiePath = app_base_path() ?: '/';
-                $cookieOptions = [
-                    'expires' => time() + 60 * 60 * 24 * 30,
-                    'path' => $cookiePath,
-                    'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
-                    'httponly' => false,
-                    'samesite' => 'Lax',
-                ];
-                setcookie('pt_offline_role', $user['role'], $cookieOptions);
-                setcookie('pt_offline_username', $username, $cookieOptions);
-
+                // Offline data is scoped by a stable, server-derived account
+                // namespace. It is set by pwa-footer.php for this session and
+                // is never used to grant access to server operations.
                 audit_log('login_success', [
                     'user_id' => $user['id'],
                     'role' => $user['role'],
@@ -259,73 +248,47 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
         const loginForm = document.getElementById("loginForm");
         const loginButton = document.getElementById("loginButton");
 
-        function ptCookie(name) {
-            const parts = document.cookie ? document.cookie.split("; ") : [];
-            for (const part of parts) {
-                const at = part.indexOf("=");
-                if (at !== -1 && part.slice(0, at) === name) {
-                    return decodeURIComponent(part.slice(at + 1));
-                }
+        function ptOfflineNotice(text) {
+            let notice = document.getElementById("ptOfflineNotice");
+            if (!notice) {
+                notice = document.createElement("p");
+                notice.id = "ptOfflineNotice";
+                notice.className = "mt-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900";
+                loginForm.appendChild(notice);
             }
-            return "";
+            notice.textContent = text;
         }
 
-        // After logout, forget the offline role kept in localStorage so the
-        // installed app opens at this login form instead of a cached dashboard.
-        if (ptCookie("pt_offline_signed_out") === "1") {
-            try {
-                localStorage.removeItem("pt_offline_role");
-                localStorage.removeItem("pt_offline_user");
-            } catch (e) {}
-            const ptPath = location.pathname.replace(/\/[^/]*$/, "") || "/";
-            document.cookie =
-                "pt_offline_signed_out=; Max-Age=0; path=" + ptPath + "; SameSite=Lax";
-        }
-
-        function ptOfflineRole() {
-            let role = ptCookie("pt_offline_role");
-            if (!role) {
-                try { role = localStorage.getItem("pt_offline_role") || ""; } catch (e) {}
-            }
-            return role === "owner" ? "owner" : "customer";
-        }
-
-        // Online login is unchanged. When there is no real internet, the
-        // cached dashboard/home still opens so the app looks and works the
-        // same; new actions are kept locally until the connection returns.
+        // Online login stays exactly as before. Offline never fakes a login:
+        // there is no PHP session to create, and a cached page must not be
+        // used as proof that the user is signed in.
         loginForm.addEventListener("submit", function (event) {
-            if (loginForm.dataset.ptHandled === "1") return;
-            if (loginForm.dataset.submitting === "1") {
+            if (loginForm.dataset.ptHandled === "1") {
                 event.preventDefault();
                 return;
             }
             if (!window.PTOnline) return;
 
             event.preventDefault();
-            loginForm.dataset.submitting = "1";
+            loginForm.dataset.ptHandled = "1";
             loginButton.disabled = true;
             loginButton.textContent = "Signing in...";
 
             const submitter = event.submitter;
 
             window.PTOnline.resolve().then(function (online) {
+                loginButton.disabled = false;
+                loginButton.textContent = "Log In";
+
                 if (online) {
                     window.PTOnline.submitNaturally(loginForm, submitter);
                     return;
                 }
 
-                const username = document.getElementById("username").value.trim();
-                const role = ptOfflineRole();
-
-                try {
-                    localStorage.setItem("pt_offline_user", username);
-                    localStorage.setItem("pt_offline_role", role);
-                } catch (e) {}
-
-                const target = role === "owner"
-                    ? "owner/dashboard.php"
-                    : "customer/home.php";
-                window.location.replace(new URL(target, document.baseURI).href);
+                loginForm.dataset.ptHandled = "";
+                ptOfflineNotice(
+                    "You are offline. Connect to the internet to log in, or open the app to view saved information."
+                );
             });
         });
     </script>
