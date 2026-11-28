@@ -13,6 +13,7 @@
     var path = (location.pathname || '').toLowerCase();
 
     var state = {
+        checked: false,
         online: false,
         count: 0,
         failed: 0,
@@ -108,7 +109,11 @@
     function render() {
         build();
 
-        var visible = !state.online || state.count > 0;
+        // Do not show "Offline" before the first real check finishes. A slow
+        // cold start made the pill appear even when the app was online.
+        var hasPending = state.count > 0 || state.syncing;
+        var visible = hasPending || (state.checked && !state.online);
+
         pill.style.display = visible ? 'flex' : 'none';
         if (!visible) {
             panel.style.display = 'none';
@@ -118,7 +123,10 @@
         var color = '#008f65';
         var text = 'Waiting to sync';
 
-        if (!state.online) {
+        if (!state.checked) {
+            color = '#008f65';
+            text = 'Waiting to sync';
+        } else if (!state.online) {
             color = '#b45309';
             text = 'Offline';
         } else if (state.syncing) {
@@ -268,7 +276,7 @@
     }
 
     function cachedNote() {
-        if (state.online || !/(^|\/)(chicken|pork)\.php/.test(path)) {
+        if (!state.checked || state.online || !/(^|\/)(chicken|pork)\.php/.test(path)) {
             var old = document.getElementById('pt-cached-note');
             if (old && old.parentNode) old.parentNode.removeChild(old);
             return;
@@ -289,6 +297,8 @@
     }
 
     function onConnectivity(event) {
+        state.checked = true;
+
         if (event && event.detail && typeof event.detail.online === 'boolean') {
             state.online = event.detail.online;
         } else if (window.PTOnline) {

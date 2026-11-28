@@ -12,6 +12,7 @@
 
     var state = false;
     var pending = null;
+    var retryTimer = null;
 
     // no-cors is enough: an opaque response still proves the request reached
     // the public internet. Several probes avoid a single provider outage.
@@ -66,6 +67,11 @@
             return pending;
         }
 
+        if (retryTimer) {
+            clearTimeout(retryTimer);
+            retryTimer = null;
+        }
+
         var options = {};
         var timer = null;
 
@@ -85,6 +91,17 @@
                 if (timer) clearTimeout(timer);
                 state = online;
                 pending = null;
+
+                // A cold start or a slow first probe can fail even though the
+                // app is reachable. Recheck soon instead of showing "offline"
+                // until the next 30-second interval.
+                if (!online) {
+                    retryTimer = setTimeout(function () {
+                        retryTimer = null;
+                        check();
+                    }, 2500);
+                }
+
                 emit();
                 return online;
             });
