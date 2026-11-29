@@ -37,7 +37,7 @@
         'owner/products': ['Products / Inventory', 'Saved products and inventory. Changes require internet.'],
         'owner/orders': ['Orders', 'Recently saved orders. Live order changes require internet.'],
         'owner/messages': ['Messages', 'Recently saved conversations. Replies require internet.'],
-        'customer/home': ['Product Catalog', 'Saved catalog. Prices and stock are checked online when you order.'],
+        'customer/home': ['Home', 'Saved product catalog. Prices and stock are checked online when you order.'],
         'customer/product-details': ['Product Details', 'Saved product information. Ordering requires internet.'],
         'customer/messages': ['Messages', 'Your saved conversation with the owner. Replies require internet.'],
         'customer/order-history': ['Order History', 'Recently saved orders. Live updates require internet.']

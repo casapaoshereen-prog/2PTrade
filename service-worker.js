@@ -2,10 +2,18 @@
 // asset URLs from that scope. This works at a domain root (Render), in a
 // subfolder (Laragon /2ptrade1/), and behind a tunnel.
 const APP_BASE = new URL(self.registration.scope || self.location.href).pathname;
-const CACHE_NAME = '2ptrade-pwa-v26';
+const CACHE_NAME = '2ptrade-pwa-v27';
 const APP_PREFIX = '2ptrade-';
 
 const LOGIN_URL = APP_BASE + 'login.php';
+
+// The two landing pages open the saved offline view when the network is down.
+// This never replays authenticated HTML; the shell still requires local
+// enrollment and only shows role-specific saved data.
+const OFFLINE_VIEWS = {
+    [APP_BASE + 'customer/home.php']: 'customer/home',
+    [APP_BASE + 'owner/dashboard.php']: 'owner/dashboard'
+};
 
 // Only public assets are pre-cached. Authenticated PHP pages are never served
 // from cache as if the user were still signed in.
@@ -208,8 +216,18 @@ async function offlineFallback(cache, request) {
         if (appShell) return appShell;
     }
 
+    // Landing pages still open offline, but only through the read-only saved
+    // view. No PHP session, CSRF token, or authenticated HTML is replayed.
+    if (Object.prototype.hasOwnProperty.call(OFFLINE_VIEWS, pathname)) {
+        const view = encodeURIComponent(OFFLINE_VIEWS[pathname]);
+        return Response.redirect(
+            new URL(APP_BASE + 'offline/app.html?view=' + view, self.location.origin).href,
+            302
+        );
+    }
+
     // Never replay cached authenticated HTML or a cached login form with a
-    // stale CSRF token. Protected pages fail closed while offline.
+    // stale CSRF token. All other protected pages fail closed while offline.
     if (isProtectedPage(pathname)) {
         return new Response('2PTrade is offline. Connect to the internet and try again.', {
             status: 503,
