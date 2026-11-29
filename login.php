@@ -7,6 +7,7 @@ function login_flash_redirect(string $message, string $enteredUsername = ''): ne
 {
     $_SESSION['login_flash'] = $message;
     $_SESSION['login_flash_username'] = $enteredUsername;
+    $_SESSION['login_flash_type'] = 'error';
     header('Location: ' . app_base_path() . '/login.php', true, 303);
     exit;
 }
