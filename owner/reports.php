@@ -31,27 +31,37 @@ if ($period === "daily") {
 
 $startDateParam = $_GET["start_date"] ?? null;
 $endDateParam = $_GET["end_date"] ?? null;
-$startDate = is_string($startDateParam) ? $startDateParam : $defaultStart->format("Y-m-d");
-$endDate = is_string($endDateParam) ? $endDateParam : $defaultEnd->format("Y-m-d");
 
-// Validate dates
+// Missing dates keep the existing default behavior. A supplied value that is
+// not a plain string is invalid input, not a reason to silently use a default.
+$startDate = $startDateParam === null
+    ? $defaultStart->format("Y-m-d")
+    : (is_string($startDateParam) ? $startDateParam : "");
+$endDate = $endDateParam === null
+    ? $defaultEnd->format("Y-m-d")
+    : (is_string($endDateParam) ? $endDateParam : "");
+
+// Validate the submitted dates without replacing them. Invalid input is shown
+// beside the date filter and prevents every report query from running.
+$dateError = "";
 $startObject = DateTime::createFromFormat("!Y-m-d", $startDate);
 $endObject = DateTime::createFromFormat("!Y-m-d", $endDate);
 
-if (
-    !$startObject ||
-    !$endObject ||
-    $startObject->format("Y-m-d") !== $startDate ||
-    $endObject->format("Y-m-d") !== $endDate ||
-    $startDate > $endDate
-) {
-    $startDate = $defaultStart->format("Y-m-d");
-    $endDate = $defaultEnd->format("Y-m-d");
+$startIsValid = $startObject && $startObject->format("Y-m-d") === $startDate;
+$endIsValid = $endObject && $endObject->format("Y-m-d") === $endDate;
+
+if (!$startIsValid || !$endIsValid) {
+    $dateError = "Please enter valid dates in Y-m-d format.";
+} elseif ($startObject > $endObject) {
+    $dateError = "Start date must not be later than the end date.";
 }
 
-$nextEndDate = (new DateTime($endDate))
-    ->modify("+1 day")
-    ->format("Y-m-d");
+$nextEndDate = "";
+if ($dateError === "") {
+    $nextEndDate = (new DateTime($endDate))
+        ->modify("+1 day")
+        ->format("Y-m-d");
+}
 
 // Safe defaults so the page still renders if a query fails.
 $totalSales = 0.0;
@@ -73,154 +83,156 @@ $totalProducts = 0;
 $totalStock = 0.0;
 $reportError = "";
 
-try {
-    $stmt = $pdo->prepare("
-        SELECT
-            COALESCE(SUM(
-                CASE
-                    WHEN status = 'Completed' THEN total_amount
-                    ELSE 0
-                END
-            ), 0) AS total_sales,
+if ($dateError === "") {
+    try {
+        $stmt = $pdo->prepare("
+            SELECT
+                COALESCE(SUM(
+                    CASE
+                        WHEN status = 'Completed' THEN total_amount
+                        ELSE 0
+                    END
+                ), 0) AS total_sales,
 
-            COUNT(*) AS total_orders,
+                COUNT(*) AS total_orders,
 
-            COUNT(
-                CASE WHEN status = 'Completed' THEN 1 END
-            ) AS completed_orders,
+                COUNT(
+                    CASE WHEN status = 'Completed' THEN 1 END
+                ) AS completed_orders,
 
-            COUNT(
-                CASE WHEN status = 'Cancelled' THEN 1 END
-            ) AS cancelled_orders
+                COUNT(
+                    CASE WHEN status = 'Cancelled' THEN 1 END
+                ) AS cancelled_orders
 
-        FROM orders
-        WHERE created_at >= ?
-          AND created_at < ?
-    ");
+            FROM orders
+            WHERE created_at >= ?
+              AND created_at < ?
+        ");
 
-    $stmt->execute([$startDate, $nextEndDate]);
-    $salesSummary = $stmt->fetch(PDO::FETCH_ASSOC);
+        $stmt->execute([$startDate, $nextEndDate]);
+        $salesSummary = $stmt->fetch(PDO::FETCH_ASSOC);
 
-    $totalSales = (float) $salesSummary["total_sales"];
-    $totalOrders = (int) $salesSummary["total_orders"];
-    $completedOrders = (int) $salesSummary["completed_orders"];
-    $cancelledOrders = (int) $salesSummary["cancelled_orders"];
+        $totalSales = (float) $salesSummary["total_sales"];
+        $totalOrders = (int) $salesSummary["total_orders"];
+        $completedOrders = (int) $salesSummary["completed_orders"];
+        $cancelledOrders = (int) $salesSummary["cancelled_orders"];
 
-    $stmt = $pdo->prepare("
-        SELECT
-            DATE(created_at) AS sales_date,
-            COUNT(*) AS total_orders,
+        $stmt = $pdo->prepare("
+            SELECT
+                DATE(created_at) AS sales_date,
+                COUNT(*) AS total_orders,
 
-            COUNT(
-                CASE WHEN status = 'Completed' THEN 1 END
-            ) AS completed_orders,
+                COUNT(
+                    CASE WHEN status = 'Completed' THEN 1 END
+                ) AS completed_orders,
 
-            COUNT(
-                CASE WHEN status = 'Cancelled' THEN 1 END
-            ) AS cancelled_orders,
+                COUNT(
+                    CASE WHEN status = 'Cancelled' THEN 1 END
+                ) AS cancelled_orders,
 
-            COALESCE(SUM(
-                CASE
-                    WHEN status = 'Completed' THEN total_amount
-                    ELSE 0
-                END
-            ), 0) AS daily_sales
+                COALESCE(SUM(
+                    CASE
+                        WHEN status = 'Completed' THEN total_amount
+                        ELSE 0
+                    END
+                ), 0) AS daily_sales
 
-        FROM orders
-        WHERE created_at >= ?
-          AND created_at < ?
-        GROUP BY DATE(created_at)
-        ORDER BY sales_date DESC
-    ");
+            FROM orders
+            WHERE created_at >= ?
+              AND created_at < ?
+            GROUP BY DATE(created_at)
+            ORDER BY sales_date DESC
+        ");
 
-    $stmt->execute([$startDate, $nextEndDate]);
-    $salesReport = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $stmt->execute([$startDate, $nextEndDate]);
+        $salesReport = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    $stmt = $pdo->prepare("
-        SELECT
-            COALESCE(SUM(losses_mortality), 0) AS total_mortality,
-            COUNT(*) AS total_batches
-        FROM chicken_batches
-        WHERE date_recorded >= ?
-          AND date_recorded < ?
-    ");
+        $stmt = $pdo->prepare("
+            SELECT
+                COALESCE(SUM(losses_mortality), 0) AS total_mortality,
+                COUNT(*) AS total_batches
+            FROM chicken_batches
+            WHERE date_recorded >= ?
+              AND date_recorded < ?
+        ");
 
-    $stmt->execute([$startDate, $nextEndDate]);
-    $chickenSummary = $stmt->fetch(PDO::FETCH_ASSOC);
+        $stmt->execute([$startDate, $nextEndDate]);
+        $chickenSummary = $stmt->fetch(PDO::FETCH_ASSOC);
 
-    $totalMortality = (int) $chickenSummary["total_mortality"];
-    $totalChickenBatches = (int) $chickenSummary["total_batches"];
+        $totalMortality = (int) $chickenSummary["total_mortality"];
+        $totalChickenBatches = (int) $chickenSummary["total_batches"];
 
-    $stmt = $pdo->prepare("
-        SELECT
-            batch_id,
-            number_of_heads,
-            losses_mortality,
-            date_recorded
-        FROM chicken_batches
-        WHERE date_recorded >= ?
-          AND date_recorded < ?
-        ORDER BY date_recorded DESC
-    ");
+        $stmt = $pdo->prepare("
+            SELECT
+                batch_id,
+                number_of_heads,
+                losses_mortality,
+                date_recorded
+            FROM chicken_batches
+            WHERE date_recorded >= ?
+              AND date_recorded < ?
+            ORDER BY date_recorded DESC
+        ");
 
-    $stmt->execute([$startDate, $nextEndDate]);
-    $mortalityRecords = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $stmt->execute([$startDate, $nextEndDate]);
+        $mortalityRecords = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    $stmt = $pdo->prepare("
-        SELECT
-            COALESCE(SUM(total_cost), 0) AS total_pig_cost,
-            COALESCE(SUM(number_of_pigs), 0) AS total_pigs
-        FROM pig_purchases
-        WHERE purchase_date >= ?
-          AND purchase_date < ?
-    ");
+        $stmt = $pdo->prepare("
+            SELECT
+                COALESCE(SUM(total_cost), 0) AS total_pig_cost,
+                COALESCE(SUM(number_of_pigs), 0) AS total_pigs
+            FROM pig_purchases
+            WHERE purchase_date >= ?
+              AND purchase_date < ?
+        ");
 
-    $stmt->execute([$startDate, $nextEndDate]);
-    $pigSummary = $stmt->fetch(PDO::FETCH_ASSOC);
+        $stmt->execute([$startDate, $nextEndDate]);
+        $pigSummary = $stmt->fetch(PDO::FETCH_ASSOC);
 
-    $totalPigCost = (float) $pigSummary["total_pig_cost"];
-    $totalPigs = (int) $pigSummary["total_pigs"];
+        $totalPigCost = (float) $pigSummary["total_pig_cost"];
+        $totalPigs = (int) $pigSummary["total_pigs"];
 
-    $stmt = $pdo->prepare("
-        SELECT
-            COALESCE(SUM(total_cost), 0) AS total_feed_cost,
-            COALESCE(SUM(quantity_sack), 0) AS total_feed_sacks
-        FROM feed_consumption
-        WHERE date_recorded >= ?
-          AND date_recorded < ?
-    ");
+        $stmt = $pdo->prepare("
+            SELECT
+                COALESCE(SUM(total_cost), 0) AS total_feed_cost,
+                COALESCE(SUM(quantity_sack), 0) AS total_feed_sacks
+            FROM feed_consumption
+            WHERE date_recorded >= ?
+              AND date_recorded < ?
+        ");
 
-    $stmt->execute([$startDate, $nextEndDate]);
-    $feedSummary = $stmt->fetch(PDO::FETCH_ASSOC);
+        $stmt->execute([$startDate, $nextEndDate]);
+        $feedSummary = $stmt->fetch(PDO::FETCH_ASSOC);
 
-    $totalFeedCost = (float) $feedSummary["total_feed_cost"];
-    $totalFeedSacks = (float) $feedSummary["total_feed_sacks"];
+        $totalFeedCost = (float) $feedSummary["total_feed_cost"];
+        $totalFeedSacks = (float) $feedSummary["total_feed_sacks"];
 
-    $totalExpenses = $totalPigCost + $totalFeedCost;
-    $netProfit = $totalSales - $totalExpenses;
+        $totalExpenses = $totalPigCost + $totalFeedCost;
+        $netProfit = $totalSales - $totalExpenses;
 
-    $stmt = $pdo->query("
-        SELECT
-            category,
-            COUNT(*) AS product_count,
-            COALESCE(SUM(stock), 0) AS total_stock
-        FROM products
-        GROUP BY category
-        ORDER BY category
-    ");
+        $stmt = $pdo->query("
+            SELECT
+                category,
+                COUNT(*) AS product_count,
+                COALESCE(SUM(stock), 0) AS total_stock
+            FROM products
+            GROUP BY category
+            ORDER BY category
+        ");
 
-    $inventorySummary = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $inventorySummary = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    $totalProducts = 0;
-    $totalStock = 0;
+        $totalProducts = 0;
+        $totalStock = 0;
 
-    foreach ($inventorySummary as $item) {
-        $totalProducts += (int) $item["product_count"];
-        $totalStock += (float) $item["total_stock"];
+        foreach ($inventorySummary as $item) {
+            $totalProducts += (int) $item["product_count"];
+            $totalStock += (float) $item["total_stock"];
+        }
+    } catch (Throwable $e) {
+        error_log('Report query failed: ' . $e->getMessage());
+        $reportError = "Unable to load report data. Please try again later.";
     }
-} catch (Throwable $e) {
-    error_log('Report query failed: ' . $e->getMessage());
-    $reportError = "Unable to load report data. Please try again later.";
 }
 
 function peso($amount) {
@@ -377,6 +389,14 @@ function h($value) {
             <h2 class="mb-3 text-lg font-bold">
                 Date Filter
             </h2>
+            <?php if ($dateError !== ""): ?>
+                <p
+                    id="dateFilterError"
+                    role="alert"
+                    class="mb-3 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
+                    <?= h($dateError) ?>
+                </p>
+            <?php endif; ?>
             <form method="GET"
                 action="reports.php"
                 class="flex flex-wrap items-center gap-3">
