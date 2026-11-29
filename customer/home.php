@@ -163,7 +163,7 @@ $customerName = $_SESSION["name"] ?? "Customer";
                 <!-- CHICKEN CATEGORY -->
                 <article class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md">
                     <img
-                        src="../uploads/chicken.png"
+                        src="../uploads/home-chicken.jpg"
                         alt="Chicken products"
                         class="h-32 w-full object-cover sm:h-40"
                     >
