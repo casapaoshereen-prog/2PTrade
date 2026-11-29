@@ -262,29 +262,34 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
         // Online login stays exactly as before. Offline never fakes a login:
         // there is no PHP session to create, and a cached page must not be
         // used as proof that the user is signed in.
+        let submitted = false;
+
         loginForm.addEventListener("submit", function (event) {
-            if (loginForm.dataset.ptHandled === "1") {
+            // Once a login starts, absorb every later submit activation. A
+            // native POST here would reuse the token that the first successful
+            // login rotates, producing the stale-session flash on a second tab.
+            if (submitted) {
+                event.preventDefault();
                 return;
             }
             if (!window.PTOnline) return;
 
             event.preventDefault();
-            loginForm.dataset.ptHandled = "1";
+            submitted = true;
             loginButton.disabled = true;
             loginButton.textContent = "Signing in...";
 
-            const submitter = event.submitter;
-
             window.PTOnline.resolve().then(function (online) {
-                loginButton.disabled = false;
-                loginButton.textContent = "Log In";
-
                 if (online) {
-                    window.PTOnline.submitNaturally(loginForm, submitter);
+                    // form.submit() skips submit events, so the guarded form
+                    // cannot be posted again by a repeated click or Enter key.
+                    loginForm.submit();
                     return;
                 }
 
-                loginForm.dataset.ptHandled = "";
+                submitted = false;
+                loginButton.disabled = false;
+                loginButton.textContent = "Log In";
                 ptOfflineNotice(
                     "You are offline. Reconnect to sign in online, or close and reopen 2PTrade to use offline sign-in."
                 );
