@@ -264,7 +264,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
         // used as proof that the user is signed in.
         loginForm.addEventListener("submit", function (event) {
             if (loginForm.dataset.ptHandled === "1") {
-                event.preventDefault();
                 return;
             }
             if (!window.PTOnline) return;
