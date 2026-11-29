@@ -216,14 +216,15 @@ $customerName = $_SESSION["name"] ?? "Customer";
     <main class="inset-x-0 top-0 px-4 pb-10 pt-24 sm:px-6 lg:px-8">
 
     <div class="mb-8">
-        <a
-            href="home.php"
-            aria-label="Back to customer home"
+        <button
+            type="button"
+            id="backButton"
+            aria-label="Back to the previous page"
             class="mb-4 inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2"
         >
-            <i data-lucide="arrow-left" class="h-4 w-4"></i>
+            <img src="../uploads/arrow-back.png" alt="" class="h-5 w-5 object-contain">
             Back
-        </a>
+        </button>
 
         <h1 class="text-2xl font-bold text-gray-900 sm:text-3xl">
             Messages
@@ -338,6 +339,23 @@ $customerName = $_SESSION["name"] ?? "Customer";
     const sidebar = document.getElementById("sidebar");
     const overlay = document.getElementById("sidebarOverlay");
     const menuButton = document.getElementById("menuButton");
+    const backButton = document.getElementById("backButton");
+
+    backButton.addEventListener("click", function () {
+        let sameSiteReferrer = false;
+
+        try {
+            sameSiteReferrer = document.referrer !== "" &&
+                new URL(document.referrer, window.location.href).origin === window.location.origin;
+        } catch (error) {}
+
+        if (sameSiteReferrer) {
+            window.history.back();
+            return;
+        }
+
+        window.location.href = "home.php";
+    });
 
     function openSidebar() {
         sidebar.classList.remove("-translate-x-full");
