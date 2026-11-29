@@ -216,6 +216,15 @@ $customerName = $_SESSION["name"] ?? "Customer";
     <main class="inset-x-0 top-0 px-4 pb-10 pt-24 sm:px-6 lg:px-8">
 
     <div class="mb-8">
+        <a
+            href="home.php"
+            aria-label="Back to customer home"
+            class="mb-4 inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2"
+        >
+            <i data-lucide="arrow-left" class="h-4 w-4"></i>
+            Back
+        </a>
+
         <h1 class="text-2xl font-bold text-gray-900 sm:text-3xl">
             Messages
         </h1>
