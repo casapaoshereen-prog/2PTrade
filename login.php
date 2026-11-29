@@ -13,7 +13,9 @@ function login_flash_redirect(string $message, string $enteredUsername = ''): ne
 
 $message = (string) ($_SESSION['login_flash'] ?? '');
 $username = (string) ($_SESSION['login_flash_username'] ?? '');
-unset($_SESSION['login_flash'], $_SESSION['login_flash_username']);
+$messageType = (string) ($_SESSION['login_flash_type'] ?? 'error');
+$messageType = $messageType === 'success' ? 'success' : 'error';
+unset($_SESSION['login_flash'], $_SESSION['login_flash_username'], $_SESSION['login_flash_type']);
 
 // A stale token (expired session, old tab, or cached form) is healed by a
 // fresh token on the redirected GET.
@@ -163,7 +165,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
             </p>
         </div>
 
-        <?= pt_notification_inline('', $message) ?>
+        <?= pt_notification_inline($message, '', $messageType) ?>
 
         <!-- LOGIN FORM -->
         <form method="POST" action="login.php" id="loginForm" class="space-y-5">

@@ -61,11 +61,14 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     $hashedPassword
                 ]);
 
-                $message = "Account created successfully! You can now log in.";
-                $messageType = "success";
+                // Post/Redirect/Get: show the success notice on the login page
+                // and leave this POST behind so refresh cannot resubmit it.
+                $_SESSION['login_flash'] = "Account created successfully! You can now log in.";
+                $_SESSION['login_flash_username'] = $username;
+                $_SESSION['login_flash_type'] = 'success';
 
-                $name = "";
-                $username = "";
+                header('Location: ' . app_base_path() . '/login.php', true, 303);
+                exit;
             }
         } catch (PDOException $e) {
             error_log("Registration error: " . $e->getMessage());
