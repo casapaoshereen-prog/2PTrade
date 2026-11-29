@@ -168,6 +168,10 @@
         var data = { role: String(info.role || '') };
 
         if (Array.isArray(info.orders)) data.orders = info.orders;
+        if (Array.isArray(info.products)) data.products = info.products;
+        if (Array.isArray(info.conversations)) data.conversations = info.conversations;
+        if (info.threads && typeof info.threads === 'object') data.threads = info.threads;
+        if (Array.isArray(info.messages)) data.messages = info.messages;
         if (info.summary && typeof info.summary === 'object') data.summary = info.summary;
         if (Array.isArray(info.low_stock)) data.low_stock = info.low_stock;
         if (Array.isArray(info.recent_orders)) data.recent_orders = info.recent_orders;
@@ -181,7 +185,8 @@
             return Promise.resolve(false);
         }
 
-        var savedAt = Date.now();
+        var serverTime = Number(info.server_time) || 0;
+        var savedAt = serverTime > 0 ? serverTime * 1000 : Date.now();
         var data = snapshotData(info);
         var records = ids.map(function (id) {
             return {
@@ -223,7 +228,9 @@
                     accountId: String(data.account_id),
                     previousAccountId: String(data.previous_account_id || ''),
                     role: String(data.role),
-                    csrfToken: String(data.csrf_token)
+                    csrfToken: String(data.csrf_token),
+                    credentialToken: String(data.credential_token || ''),
+                    serverTime: Number(data.server_time) || 0
                 };
             });
         },
@@ -272,7 +279,7 @@
 
         // Used by the static offline shell. localStorage pointers only select a
         // namespace; they never authenticate or authorize anything.
-        latest: function (accountIds) {
+        latest: function (accountIds, role) {
             var ids = normalizeIds(
                 accountIds === undefined ? pointerIds() : accountIds
             );
@@ -287,6 +294,7 @@
                 records.forEach(function (record) {
                     var owner = String(record.key || '').split(':')[0];
                     if (ids.indexOf(owner) === -1) return;
+                    if (role && record.role && record.role !== role) return;
                     if (!record.savedAt) return;
                     if (!best || Number(record.savedAt) > Number(best.savedAt)) {
                         best = record;

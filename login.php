@@ -286,7 +286,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
 
                 loginForm.dataset.ptHandled = "";
                 ptOfflineNotice(
-                    "You are offline. Connect to the internet to log in."
+                    "You are offline. Reconnect to sign in online, or close and reopen 2PTrade to use offline sign-in."
                 );
             });
         });

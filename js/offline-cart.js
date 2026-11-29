@@ -12,6 +12,12 @@
     var KEY_PREFIX = 'pt_offline_cart_';
 
     function accountId() {
+        if (window.PTOfflineIdentity && typeof window.PTOfflineIdentity.accountId === 'function') {
+            var localId = window.PTOfflineIdentity.accountId();
+            if (typeof localId === 'string' && localId) {
+                return localId;
+            }
+        }
         return typeof window.PT_OFFLINE_ACCOUNT_ID === 'string'
             ? window.PT_OFFLINE_ACCOUNT_ID
             : '';

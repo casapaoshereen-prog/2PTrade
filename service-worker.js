@@ -2,7 +2,7 @@
 // asset URLs from that scope. This works at a domain root (Render), in a
 // subfolder (Laragon /2ptrade1/), and behind a tunnel.
 const APP_BASE = new URL(self.registration.scope || self.location.href).pathname;
-const CACHE_NAME = '2ptrade-pwa-v24';
+const CACHE_NAME = '2ptrade-pwa-v25';
 const APP_PREFIX = '2ptrade-';
 
 const LOGIN_URL = APP_BASE + 'login.php';
@@ -19,6 +19,11 @@ const CORE_ASSETS = [
     APP_BASE + 'js/offline-ui.js',
     APP_BASE + 'js/push.js',
     APP_BASE + 'js/offline-prefetch.js',
+    APP_BASE + 'js/offline-identity.js',
+    APP_BASE + 'js/offline-app.js',
+    APP_BASE + 'offline/login.html',
+    APP_BASE + 'offline/app.html',
+    APP_BASE + 'manifest.json',
     APP_BASE + 'api/catalog.php',
     APP_BASE + 'pwa-icons/icon-192.png',
     APP_BASE + 'pwa-icons/icon-512.png',
@@ -38,6 +43,11 @@ const STATIC_ASSETS = [
     APP_BASE + 'js/offline-ui.js',
     APP_BASE + 'js/push.js',
     APP_BASE + 'js/offline-prefetch.js',
+    APP_BASE + 'js/offline-identity.js',
+    APP_BASE + 'js/offline-app.js',
+    APP_BASE + 'offline/login.html',
+    APP_BASE + 'offline/app.html',
+    APP_BASE + 'manifest.json',
     APP_BASE + 'api/catalog.php',
     APP_BASE + 'pwa-icons/icon-192.png',
     APP_BASE + 'pwa-icons/icon-512.png',
@@ -178,9 +188,29 @@ function isProtectedPage(pathname) {
 }
 
 async function offlineFallback(cache, request) {
+    const pathname = new URL(request.url).pathname;
+
+    // Static login shell: same look as login.php, but no PHP session, CSRF
+    // token, or authenticated HTML is ever cached or replayed.
+    if (pathname === LOGIN_URL) {
+        const loginShell = await cache.match(
+            new Request(APP_BASE + 'offline/login.html', { cache: 'no-store' })
+        );
+        if (loginShell) return loginShell;
+    }
+
+    // One shared app shell serves every offline view. The view is a query
+    // string, so match the cached file without requiring that exact URL.
+    if (pathname === APP_BASE + 'offline/app.html') {
+        const appShell = await cache.match(
+            new Request(APP_BASE + 'offline/app.html', { cache: 'no-store' })
+        );
+        if (appShell) return appShell;
+    }
+
     // Never replay cached authenticated HTML or a cached login form with a
     // stale CSRF token. Protected pages fail closed while offline.
-    if (isProtectedPage(new URL(request.url).pathname)) {
+    if (isProtectedPage(pathname)) {
         return new Response('2PTrade is offline. Connect to the internet and try again.', {
             status: 503,
             headers: { 'Content-Type': 'text/plain; charset=utf-8' }
@@ -235,7 +265,8 @@ self.addEventListener('fetch', (event) => {
                     response.ok &&
                     response.type === 'basic' &&
                     response.url === request.url &&
-                    !isProtectedPage(pathname)
+                    !isProtectedPage(pathname) &&
+                    pathname !== APP_BASE + 'offline/app.html'
                 ) {
                     await cache.put(request, response.clone());
                 }

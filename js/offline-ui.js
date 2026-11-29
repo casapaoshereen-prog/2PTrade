@@ -406,16 +406,13 @@
             }
 
             function finish() {
-                // Only private, account-specific UI data is cleared here.
-                // The outbox is deliberately never touched.
+                // Normal logout locks the local offline session only. Remembered
+                // access, snapshots, cart, outbox and idempotency keys stay on
+                // this device for the next online or offline sign-in.
                 var tasks = [clearPrivateCache()];
 
-                if (window.PTOfflineCart && typeof window.PTOfflineCart.clear === 'function') {
-                    tasks.push(window.PTOfflineCart.clear().catch(function () {}));
-                }
-
-                if (window.PTOfflineState && typeof window.PTOfflineState.clear === 'function') {
-                    tasks.push(window.PTOfflineState.clear().catch(function () {}));
+                if (window.PTOfflineIdentity && typeof window.PTOfflineIdentity.lock === 'function') {
+                    tasks.push(window.PTOfflineIdentity.lock().catch(function () {}));
                 }
 
                 Promise.all(tasks).then(function () {

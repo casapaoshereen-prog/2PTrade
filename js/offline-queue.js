@@ -36,6 +36,14 @@
     // trusted. localStorage holds a pointer for display/debugging only; it is
     // never used to authorize reads, writes, retries or submissions.
     function accountId() {
+        // A locally unlocked offline shell sets the identity from IndexedDB.
+        // Authenticated online pages still use the server-rendered namespace.
+        if (window.PTOfflineIdentity && typeof window.PTOfflineIdentity.accountId === 'function') {
+            var localId = window.PTOfflineIdentity.accountId();
+            if (typeof localId === 'string' && localId) {
+                return localId;
+            }
+        }
         var id = window.PT_OFFLINE_ACCOUNT_ID;
         return typeof id === 'string' && id ? id : '';
     }
@@ -390,6 +398,19 @@
                     return blockAll('needs_auth', 'Unable to verify your session. Nothing was sent.');
                 }
 
+                // A locally unlocked identity adds an account, role, expiry and
+                // credential-version gate. An online page with no local
+                // enrollment keeps the existing verify-only behavior.
+                function enforceIdentity(verify) {
+                    if (
+                        !window.PTOfflineIdentity ||
+                        typeof window.PTOfflineIdentity.validateServer !== 'function'
+                    ) {
+                        return Promise.resolve({ ok: true, enforced: false });
+                    }
+                    return window.PTOfflineIdentity.validateServer(verify);
+                }
+
                 return window.PTOfflineState.verify().then(function (verify) {
                     if (!verify || !verify.ok) {
                         var message = verify && verify.authRequired
@@ -398,119 +419,129 @@
                         return blockAll('needs_auth', message);
                     }
 
-                    var allowed = verifiedIds(verify);
-                    var chain = Promise.resolve();
+                    return enforceIdentity(verify).then(function (gate) {
+                        if (!gate || !gate.ok) {
+                            return blockAll(
+                                'needs_auth',
+                                (gate && gate.message) ||
+                                'Offline access is not valid. Nothing was sent.'
+                            );
+                        }
 
-                    entries.forEach(function (entry) {
-                        chain = chain.then(function () {
-                            // The server-derived IDs decide which namespace may
-                            // be submitted. Different accounts have different IDs.
-                            if (allowed.indexOf(entry.accountId) === -1) {
-                                markAuthBlocked(
-                                    entry,
-                                    'blocked_auth',
-                                    'Sign in with the account that saved this action.'
-                                );
-                                result.authBlocked += 1;
-                                return api.update(entry);
-                            }
+                        var allowed = verifiedIds(verify);
+                        var chain = Promise.resolve();
 
-                            if (
-                                REQUIRED_ROLE[entry.kind] &&
-                                REQUIRED_ROLE[entry.kind] !== verify.role
-                            ) {
-                                markAuthBlocked(
-                                    entry,
-                                    'blocked_auth',
-                                    'This action belongs to a different account role.'
-                                );
-                                result.authBlocked += 1;
-                                return api.update(entry);
-                            }
+                        entries.forEach(function (entry) {
+                            chain = chain.then(function () {
+                                // The server-derived IDs decide which namespace may
+                                // be submitted. Different accounts have different IDs.
+                                if (allowed.indexOf(entry.accountId) === -1) {
+                                    markAuthBlocked(
+                                        entry,
+                                        'blocked_auth',
+                                        'Sign in with the account that saved this action.'
+                                    );
+                                    result.authBlocked += 1;
+                                    return api.update(entry);
+                                }
 
-                            if (!verify.csrfToken) {
-                                markAuthBlocked(
-                                    entry,
-                                    'needs_auth',
-                                    'Session expired. Please log in again.'
-                                );
-                                result.authBlocked += 1;
-                                return api.update(entry);
-                            }
+                                if (
+                                    REQUIRED_ROLE[entry.kind] &&
+                                    REQUIRED_ROLE[entry.kind] !== verify.role
+                                ) {
+                                    markAuthBlocked(
+                                        entry,
+                                        'blocked_auth',
+                                        'This action belongs to a different account role.'
+                                    );
+                                    result.authBlocked += 1;
+                                    return api.update(entry);
+                                }
 
-                            var url = endpoint(entry.kind);
-                            if (!ENDPOINTS[entry.kind]) {
-                                return null;
-                            }
+                                if (!verify.csrfToken) {
+                                    markAuthBlocked(
+                                        entry,
+                                        'needs_auth',
+                                        'Session expired. Please log in again.'
+                                    );
+                                    result.authBlocked += 1;
+                                    return api.update(entry);
+                                }
 
-                            var body = Object.assign({}, entry.payload, {
-                                csrf_token: verify.csrfToken
-                            });
+                                var url = endpoint(entry.kind);
+                                if (!ENDPOINTS[entry.kind]) {
+                                    return null;
+                                }
 
-                            return fetch(url, {
-                                method: 'POST',
-                                credentials: 'same-origin',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify(body)
-                            })
-                                .then(function (r) {
-                                    return r.json().catch(function () { return {}; }).then(function (data) {
-                                        return { status: r.status, data: data || {} };
-                                    });
+                                var body = Object.assign({}, entry.payload, {
+                                    csrf_token: verify.csrfToken
+                                });
+
+                                return fetch(url, {
+                                    method: 'POST',
+                                    credentials: 'same-origin',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify(body)
                                 })
-                                .then(function (out) {
-                                    if (
-                                        out.status === 401 ||
-                                        out.status === 403 ||
-                                        out.data.auth_required === true
-                                    ) {
-                                        markAuthBlocked(
-                                            entry,
-                                            'needs_auth',
-                                            'Session expired. Please log in again.'
-                                        );
-                                        result.authBlocked += 1;
-                                        return api.update(entry);
-                                    }
-
-                                    var response = out.data;
-
-                                    if (response.ok) {
-                                        clearLocalCart(entry.accountId);
-                                        return api.remove(entry.id).then(function () {
-                                            result.synced += 1;
-                                            if (result.syncedKinds.indexOf(entry.kind) === -1) {
-                                                result.syncedKinds.push(entry.kind);
-                                            }
+                                    .then(function (r) {
+                                        return r.json().catch(function () { return {}; }).then(function (data) {
+                                            return { status: r.status, data: data || {} };
                                         });
-                                    }
+                                    })
+                                    .then(function (out) {
+                                        if (
+                                            out.status === 401 ||
+                                            out.status === 403 ||
+                                            out.data.auth_required === true
+                                        ) {
+                                            markAuthBlocked(
+                                                entry,
+                                                'needs_auth',
+                                                'Session expired. Please log in again.'
+                                            );
+                                            result.authBlocked += 1;
+                                            return api.update(entry);
+                                        }
 
-                                    if (response.conflict === true || response.gone === true) {
-                                        entry.status = 'conflict';
-                                        entry.error = response.error || 'This action needs review.';
-                                        entry.attempts = (entry.attempts || 0) + 1;
-                                        entry.nextAttemptAt = 0;
+                                        var response = out.data;
+
+                                        if (response.ok) {
+                                            clearLocalCart(entry.accountId);
+                                            return api.remove(entry.id).then(function () {
+                                                result.synced += 1;
+                                                if (result.syncedKinds.indexOf(entry.kind) === -1) {
+                                                    result.syncedKinds.push(entry.kind);
+                                                }
+                                            });
+                                        }
+
+                                        if (response.conflict === true || response.gone === true) {
+                                            entry.status = 'conflict';
+                                            entry.error = response.error || 'This action needs review.';
+                                            entry.attempts = (entry.attempts || 0) + 1;
+                                            entry.nextAttemptAt = 0;
+                                            result.failed += 1;
+                                            return api.update(entry);
+                                        }
+
+                                        entry.error = response.error || 'Server rejected this action.';
+                                        markFailed(entry);
                                         result.failed += 1;
                                         return api.update(entry);
-                                    }
-
-                                    entry.error = response.error || 'Server rejected this action.';
-                                    markFailed(entry);
-                                    result.failed += 1;
-                                    return api.update(entry);
-                                })
-                                .catch(function (error) {
-                                    entry.error = error && error.message
-                                        ? error.message
-                                        : 'Unable to reach the server.';
-                                    markFailed(entry);
-                                    result.failed += 1;
-                                    return api.update(entry);
-                                });
+                                    })
+                                    .catch(function (error) {
+                                        entry.error = error && error.message
+                                            ? error.message
+                                            : 'Unable to reach the server.';
+                                        markFailed(entry);
+                                        result.failed += 1;
+                                        return api.update(entry);
+                                    });
+                            });
                         });
-                    });
 
-                    return chain;
+                        return chain;
+                    });
                 }).catch(function () {
                     return blockAll('needs_auth', 'Unable to verify your session. Nothing was sent.');
                 });
