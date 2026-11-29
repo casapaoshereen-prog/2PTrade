@@ -731,42 +731,69 @@ document.addEventListener("keydown", function(event) {
 });
 
 // SELECT PRODUCT ROW
-document.querySelectorAll("[data-product-row]").forEach(row => {
-    row.addEventListener("click", function(event) {
-        // Do not change selection when clicking an input or button.
-        if (event.target.closest("input, button, select, a, form")) return;
+// Delegated from the table so rows replaced after a post-sync refresh keep
+// the same selection behavior without rebinding individual listeners.
+const productTable = document.getElementById("productTable");
 
-        if (selectedRow) {
-            selectedRow.classList.remove(
-                "bg-green-100",
-                "ring-2",
-                "ring-inset",
-                "ring-green-600"
-            );
-        }
+function resetSelection() {
+    selectedRow = null;
 
-        selectedRow = this;
+    editButton.disabled = true;
+    deleteButton.disabled = true;
 
-        selectedRow.classList.add(
+    editButton.classList.add("text-gray-400");
+    editButton.classList.remove("text-green-700", "hover:bg-green-50");
+
+    deleteButton.classList.add("text-gray-400");
+    deleteButton.classList.remove("text-red-600", "hover:bg-red-50");
+
+    selectionMessage.textContent =
+        "Select a product row first before editing or deleting.";
+}
+
+function markSelected(row) {
+    if (selectedRow) {
+        selectedRow.classList.remove(
             "bg-green-100",
             "ring-2",
             "ring-inset",
             "ring-green-600"
         );
+    }
 
-        editButton.disabled = false;
-        deleteButton.disabled = false;
+    selectedRow = row;
 
-        editButton.classList.remove("text-gray-400");
-        editButton.classList.add("text-green-700", "hover:bg-green-50");
+    selectedRow.classList.add(
+        "bg-green-100",
+        "ring-2",
+        "ring-inset",
+        "ring-green-600"
+    );
 
-        deleteButton.classList.remove("text-gray-400");
-        deleteButton.classList.add("text-red-600", "hover:bg-red-50");
+    editButton.disabled = false;
+    deleteButton.disabled = false;
 
-        selectionMessage.textContent =
-            "Selected Product ID: #" + selectedRow.dataset.productId;
+    editButton.classList.remove("text-gray-400");
+    editButton.classList.add("text-green-700", "hover:bg-green-50");
+
+    deleteButton.classList.remove("text-gray-400");
+    deleteButton.classList.add("text-red-600", "hover:bg-red-50");
+
+    selectionMessage.textContent =
+        "Selected Product ID: #" + selectedRow.dataset.productId;
+}
+
+if (productTable) {
+    productTable.addEventListener("click", function(event) {
+        const row = event.target.closest("[data-product-row]");
+        if (!row || !productTable.contains(row)) return;
+
+        // Do not change selection when clicking an input or button.
+        if (event.target.closest("input, button, select, a, form")) return;
+
+        markSelected(row);
     });
-});
+}
 
 editButton.addEventListener("click", function() {
     if (!selectedRow) return;
@@ -1026,6 +1053,19 @@ deleteButton.addEventListener("click", function() {
         });
     });
 }());
+
+    window.addEventListener("DOMContentLoaded", function () {
+        if (!window.PTSyncRefresh || typeof window.PTSyncRefresh.register !== "function") {
+            return;
+        }
+
+        window.PTSyncRefresh.register({
+            id: "owner-product-list",
+            kinds: ["product", "product_update", "product_delete"],
+            selectors: ["#productTable"],
+            onRefreshed: resetSelection
+        });
+    });
 </script>
 
 <?= pt_modal_scripts('../') ?>

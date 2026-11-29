@@ -424,6 +424,45 @@ if ($storedImage !== "" && is_file(__DIR__ . "/../uploads/" . $storedImage)) {
                         </div>
                     </div>
 
+                    <div
+                        id="ptOfflineDeliveryFields"
+                        class="hidden space-y-4 rounded-lg border border-amber-200 bg-amber-50 p-4"
+                    >
+                        <p class="text-xs leading-5 text-amber-900">
+                            You are offline. Enter your delivery details now. The order will be saved on this device and sent automatically when you reconnect.
+                        </p>
+
+                        <div>
+                            <label for="ptOfflineDeliveryAddress" class="mb-2 block text-sm font-semibold text-gray-700">
+                                Delivery Address
+                            </label>
+                            <textarea
+                                id="ptOfflineDeliveryAddress"
+                                name="pt_offline_delivery_address"
+                                rows="3"
+                                maxlength="1000"
+                                placeholder="Enter your complete delivery address"
+                                class="w-full rounded-lg border border-gray-300 px-4 py-3 text-sm outline-none focus:border-green-600 focus:ring-2 focus:ring-green-100"
+                            ></textarea>
+                        </div>
+
+                        <div>
+                            <label for="ptOfflineContactNumber" class="mb-2 block text-sm font-semibold text-gray-700">
+                                Contact Number
+                            </label>
+                            <input
+                                type="text"
+                                id="ptOfflineContactNumber"
+                                name="pt_offline_contact_number"
+                                inputmode="numeric"
+                                maxlength="11"
+                                placeholder="09XXXXXXXXX"
+                                class="w-full rounded-lg border border-gray-300 p-3 text-sm outline-none focus:border-green-600 focus:ring-2 focus:ring-green-100"
+                                oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,11)"
+                            >
+                        </div>
+                    </div>
+
                     <button
                         type="submit"
                         name="buy_now"
@@ -438,6 +477,12 @@ if ($storedImage !== "" && is_file(__DIR__ . "/../uploads/" . $storedImage)) {
                         </svg>
                         Buy Now
                     </button>
+
+                    <p
+                        id="ptOfflineOrderStatus"
+                        class="mt-3 hidden rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800"
+                        role="status"
+                    ></p>
 
                     <a
                         href="message.php"
@@ -468,6 +513,10 @@ if ($storedImage !== "" && is_file(__DIR__ . "/../uploads/" . $storedImage)) {
         const quantityInput = document.getElementById("quantity");
         const estimatedTotal = document.getElementById("estimatedTotal");
         const maxButton = document.getElementById("maxQuantity");
+        const offlineFields = document.getElementById("ptOfflineDeliveryFields");
+        const addressInput = document.getElementById("ptOfflineDeliveryAddress");
+        const contactInput = document.getElementById("ptOfflineContactNumber");
+        const status = document.getElementById("ptOfflineOrderStatus");
         const price = parseFloat(form.dataset.price || "0");
         const maxStock = parseFloat(form.dataset.max || "0");
 
@@ -483,6 +532,38 @@ if ($storedImage !== "" && is_file(__DIR__ . "/../uploads/" . $storedImage)) {
             estimatedTotal.textContent = formatAmount(quantity * price);
         }
 
+        function showStatus(text, type) {
+            if (!status) return;
+            status.className = "mt-3 rounded-lg px-4 py-3 text-sm " + (
+                type === "error"
+                    ? "border border-red-200 bg-red-50 text-red-700"
+                    : "border border-green-200 bg-green-50 text-green-800"
+            );
+            status.textContent = text;
+        }
+
+        function notify(title, text, type) {
+            showStatus(text, type);
+            if (window.PTModal && typeof window.PTModal.alert === "function") {
+                window.PTModal.alert({ title: title, message: text, type: type || "success" });
+            }
+        }
+
+        function queueKey() {
+            if (window.crypto && crypto.randomUUID) {
+                return crypto.randomUUID();
+            }
+            return "o" + Date.now() + "-" + Math.random().toString(36).slice(2, 12);
+        }
+
+        function updateOfflineFields(confirmed) {
+            if (!offlineFields) return;
+            var offline = window.PTOnline &&
+                typeof window.PTOnline.isOnline === "function" &&
+                !window.PTOnline.isOnline();
+            offlineFields.classList.toggle("hidden", !(confirmed && offline));
+        }
+
         quantityInput.addEventListener("input", updateEstimatedTotal);
 
         maxButton.addEventListener("click", function () {
@@ -490,13 +571,22 @@ if ($storedImage !== "" && is_file(__DIR__ . "/../uploads/" . $storedImage)) {
             updateEstimatedTotal();
         });
 
-        // Offline Buy Now cannot post to the server. Save the selection on the
-        // device and open the prefetched checkout template instead.
+        window.addEventListener("pt:connectivity", function (event) {
+            var confirmed = !(event && event.detail && event.detail.confirmed === false);
+            updateOfflineFields(confirmed);
+        });
+
+        // Offline Buy Now saves the selection in the local cart and queues an
+        // order with the same payload shape used by the checkout page. It no
+        // longer navigates to the protected checkout route, which is not
+        // available offline.
         form.addEventListener("submit", function (event) {
             if (form.dataset.ptHandled === "1") return;
-            if (!window.PTOfflineCart || !window.PTOnline) return;
+            if (!window.PTOfflineCart || !window.PTOfflineQueue || !window.PTOnline) return;
 
             event.preventDefault();
+            form.dataset.ptHandled = "1";
+
             var submitter = event.submitter;
             var button = form.querySelector('button[type="submit"]');
             if (button) button.disabled = true;
@@ -504,28 +594,77 @@ if ($storedImage !== "" && is_file(__DIR__ . "/../uploads/" . $storedImage)) {
             window.PTOnline.resolve().then(function (online) {
                 if (online) {
                     window.PTOnline.submitNaturally(form, submitter);
-                    return;
+                    return null;
                 }
 
+                updateOfflineFields(true);
+
+                var productId = parseInt(form.dataset.productId || "0", 10);
                 var quantity = parseFloat(quantityInput.value);
-                if (!(quantity > 0) || quantity > maxStock) {
-                    if (button) button.disabled = false;
-                    return;
+                if (!(productId > 0) || !(quantity > 0) || quantity > maxStock || quantity > 1000) {
+                    notify(
+                        "Cannot save offline order",
+                        "Enter a quantity within the available stock.",
+                        "error"
+                    );
+                    return null;
                 }
 
-                form.dataset.ptHandled = "1";
-                window.PTOfflineCart.set({
-                    product_id: parseInt(form.dataset.productId || "0", 10),
+                var address = addressInput ? addressInput.value.trim() : "";
+                var contact = contactInput ? contactInput.value.trim() : "";
+
+                if (address === "" || address.length > 1000) {
+                    notify(
+                        "Cannot save offline order",
+                        "Enter a delivery address to save this order offline.",
+                        "error"
+                    );
+                    return null;
+                }
+
+                if (!/^09[0-9]{9}$/.test(contact)) {
+                    notify(
+                        "Cannot save offline order",
+                        "Enter an 11-digit mobile number starting with 09.",
+                        "error"
+                    );
+                    return null;
+                }
+
+                return window.PTOfflineCart.set({
+                    product_id: productId,
                     name: form.dataset.productName || "Product",
                     price: form.dataset.price || "0",
                     unit: form.dataset.productUnit || "",
                     quantity: quantity
                 }).then(function () {
-                    window.location.href = new URL("checkout.php?offline=1", document.baseURI).href;
-                }).catch(function () {
-                    form.dataset.ptHandled = "";
-                    if (button) button.disabled = false;
+                    var payload = {
+                        idempotency_key: queueKey(),
+                        delivery_address: address,
+                        contact_number: contact,
+                        payment_method: "Cash on Delivery",
+                        items: [{ product_id: productId, quantity: quantity }]
+                    };
+
+                    return window.PTOfflineQueue.enqueue({ kind: "order", payload: payload });
+                }).then(function () {
+                    notify(
+                        "Order pending sync",
+                        "Your order is saved on this device as Cash on Delivery. It will sync automatically when the connection returns."
+                    );
+                    if (button) {
+                        button.textContent = "Order saved offline";
+                        button.setAttribute("aria-disabled", "true");
+                    }
                 });
+            }).catch(function () {
+                form.dataset.ptHandled = "";
+                if (button) button.disabled = false;
+                notify(
+                    "Unable to save offline order",
+                    "Could not save this order. Please try again.",
+                    "error"
+                );
             });
         });
 

@@ -362,6 +362,7 @@ foreach ($orders as $order) {
             </div>
         </section>
 
+        <div id="orderList">
         <!-- ORDER COUNT -->
         <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 class="text-lg font-bold text-gray-900">Order List</h2>
@@ -598,6 +599,7 @@ foreach ($orders as $order) {
                 </table>
             </div>
         <?php endif; ?>
+        </div>
 </main>
 
 <!-- PAYMENT PROOF MODAL -->
@@ -694,6 +696,18 @@ foreach ($orders as $order) {
             if (event.key === "Escape") {
                 closePaymentProof();
             }
+        });
+
+        window.addEventListener("DOMContentLoaded", function () {
+            if (!window.PTSyncRefresh || typeof window.PTSyncRefresh.register !== "function") {
+                return;
+            }
+
+            window.PTSyncRefresh.register({
+                id: "owner-order-list",
+                kinds: ["order"],
+                selectors: ["#orderList"]
+            });
         });
 
 </script>

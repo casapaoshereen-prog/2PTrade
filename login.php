@@ -286,7 +286,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
 
                 loginForm.dataset.ptHandled = "";
                 ptOfflineNotice(
-                    "You are offline. Connect to the internet to log in, or open the app to view saved information."
+                    "You are offline. Connect to the internet to log in."
                 );
             });
         });

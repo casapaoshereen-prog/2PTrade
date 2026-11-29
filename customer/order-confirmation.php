@@ -226,7 +226,7 @@ $paymentStatusColor =
             </div>
 
             <!-- Confirmation Card -->
-            <section class="overflow-hidden rounded-2xl bg-white shadow-md">
+            <section id="orderDetail" class="overflow-hidden rounded-2xl bg-white shadow-md">
 
                 <div class="bg-green-700 px-5 py-8 text-center text-white sm:px-8">
 
@@ -422,6 +422,18 @@ $paymentStatusColor =
         if (event.key === "Escape") {
             closeSidebar();
         }
+    });
+
+    window.addEventListener("DOMContentLoaded", function () {
+        if (!window.PTSyncRefresh || typeof window.PTSyncRefresh.register !== "function") {
+            return;
+        }
+
+        window.PTSyncRefresh.register({
+            id: "customer-order-detail",
+            kinds: ["order"],
+            selectors: ["#orderDetail"]
+        });
     });
 
     lucide.createIcons();

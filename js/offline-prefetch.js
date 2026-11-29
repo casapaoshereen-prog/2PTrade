@@ -1,15 +1,14 @@
 /*
  * Warm only public offline assets.
  *
- * Authenticated PHP pages are never cached for offline navigation. The service
- * worker serves the dedicated offline shell instead, so no stale session or
- * CSRF token can be replayed as if the user were still signed in.
+ * Authenticated PHP pages are never cached for offline navigation, so no stale
+ * session or CSRF token can be replayed as if the user were still signed in.
  */
 (function () {
     'use strict';
 
     // Bump this with the service-worker cache name to force a fresh warm-up.
-    var STAMP_KEY = 'pt_offline_prefetch_v23';
+    var STAMP_KEY = 'pt_offline_prefetch_v24';
     var MAX_AGE = 6 * 60 * 60 * 1000;
     var running = false;
 
@@ -70,11 +69,10 @@
         }
 
         navigator.serviceWorker.ready.then(function () {
-            // Public catalog + the offline shell. No authenticated page is
-            // warmed, cached, or made navigable while offline.
+            // Public catalog only. No authenticated page is warmed, cached,
+            // or made navigable while offline.
             return warm([
-                appUrl('api/catalog.php'),
-                appUrl('offline-shell.html')
+                appUrl('api/catalog.php')
             ]);
         }).then(function () {
             try {

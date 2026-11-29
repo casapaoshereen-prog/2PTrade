@@ -616,6 +616,23 @@ if (isset($_GET["sent"]) && $_GET["sent"] === "1") {
         chatMessages.scrollTop = chatMessages.scrollHeight;
     }
 
+    window.addEventListener("DOMContentLoaded", function () {
+        if (!window.PTSyncRefresh || typeof window.PTSyncRefresh.register !== "function") {
+            return;
+        }
+
+        window.PTSyncRefresh.register({
+            id: "owner-message-history",
+            kinds: ["message"],
+            selectors: ["#customerList", "#chatMessages"],
+            onRefreshed: function () {
+                if (chatMessages) {
+                    chatMessages.scrollTop = chatMessages.scrollHeight;
+                }
+            }
+        });
+    });
+
 </script>
 <?php require_once __DIR__ . '/../includes/pwa-footer.php'; ?>
 </body>

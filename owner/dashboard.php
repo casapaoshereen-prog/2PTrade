@@ -218,7 +218,7 @@ $recentTransactions = $stmt->fetchAll(PDO::FETCH_ASSOC);
             </div>
 
             <!-- Total Sales -->
-            <div class="flex min-h-44 flex-col items-center justify-center rounded-2xl border border-gray-200 bg-white p-6 text-center shadow-sm transition hover:-translate-y-1 hover:shadow-md">
+            <div id="dashboardOrderSummary" class="flex min-h-44 flex-col items-center justify-center rounded-2xl border border-gray-200 bg-white p-6 text-center shadow-sm transition hover:-translate-y-1 hover:shadow-md">
                 <img
                     src="../uploads/total sales.jpg"
                     alt="Sales"
@@ -235,7 +235,7 @@ $recentTransactions = $stmt->fetchAll(PDO::FETCH_ASSOC);
         </section>
 
         <!-- Recent Transactions -->
-        <section class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+        <section id="recentTransactions" class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
 
             <div class="flex flex-col gap-2 border-b border-gray-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
@@ -355,6 +355,18 @@ $recentTransactions = $stmt->fetchAll(PDO::FETCH_ASSOC);
         if (event.key === "Escape") {
             closeSidebar();
         }
+    });
+
+    window.addEventListener("DOMContentLoaded", function () {
+        if (!window.PTSyncRefresh || typeof window.PTSyncRefresh.register !== "function") {
+            return;
+        }
+
+        window.PTSyncRefresh.register({
+            id: "owner-dashboard-orders",
+            kinds: ["order"],
+            selectors: ["#dashboardOrderSummary", "#recentTransactions"]
+        });
     });
 </script>
 <?php require_once __DIR__ . '/../includes/pwa-footer.php'; ?>

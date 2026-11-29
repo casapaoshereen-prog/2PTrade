@@ -2,17 +2,14 @@
 // asset URLs from that scope. This works at a domain root (Render), in a
 // subfolder (Laragon /2ptrade1/), and behind a tunnel.
 const APP_BASE = new URL(self.registration.scope || self.location.href).pathname;
-const CACHE_NAME = '2ptrade-pwa-v23';
+const CACHE_NAME = '2ptrade-pwa-v24';
 const APP_PREFIX = '2ptrade-';
 
 const LOGIN_URL = APP_BASE + 'login.php';
-const OFFLINE_SHELL_URL = APP_BASE + 'offline-shell.html';
 
-// Only public assets and the offline shell are pre-cached. Authenticated PHP
-// pages are never served from cache as if the user were still signed in;
-// offline navigation goes to the shell instead.
+// Only public assets are pre-cached. Authenticated PHP pages are never served
+// from cache as if the user were still signed in.
 const CORE_ASSETS = [
-    OFFLINE_SHELL_URL,
     APP_BASE + 'css/output.css',
     APP_BASE + 'js/pwa-register.js',
     APP_BASE + 'js/connectivity.js',
@@ -32,7 +29,6 @@ const CORE_ASSETS = [
 
 // Anything listed here can be served cache-first once it has been fetched.
 const STATIC_ASSETS = [
-    OFFLINE_SHELL_URL,
     APP_BASE + 'css/output.css',
     APP_BASE + 'js/pwa-register.js',
     APP_BASE + 'js/connectivity.js',
@@ -183,13 +179,9 @@ function isProtectedPage(pathname) {
 
 async function offlineFallback(cache, request) {
     // Never replay cached authenticated HTML or a cached login form with a
-    // stale CSRF token. Offline users get a shell that only displays data
-    // already saved on the device and never claims an active session.
+    // stale CSRF token. Protected pages fail closed while offline.
     if (isProtectedPage(new URL(request.url).pathname)) {
-        const shell = await cache.match(OFFLINE_SHELL_URL);
-        if (shell) return shell;
-
-        return new Response('2PTrade is offline. Open the app again when you are online.', {
+        return new Response('2PTrade is offline. Connect to the internet and try again.', {
             status: 503,
             headers: { 'Content-Type': 'text/plain; charset=utf-8' }
         });
@@ -229,8 +221,8 @@ self.addEventListener('fetch', (event) => {
     }
 
     // App pages are network first. Authenticated pages and the login form are
-    // deliberately not stored: offline navigation uses the honest shell, so no
-    // stale session or CSRF token can be replayed as if it were still valid.
+    // deliberately not stored, so no stale session or CSRF token can be
+    // replayed as if it were still valid.
     if (request.mode === 'navigate') {
         event.respondWith((async () => {
             const cache = await caches.open(CACHE_NAME);
@@ -249,7 +241,7 @@ self.addEventListener('fetch', (event) => {
                 }
 
                 // Some offline/proxy setups return 502-504 instead of failing
-                // the fetch. Show the shell in that case too.
+                // the fetch. Use the same fallback in that case too.
                 if (serverUnreachable(response)) {
                     return await offlineFallback(cache, request);
                 }

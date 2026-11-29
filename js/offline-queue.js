@@ -340,7 +340,7 @@
         flush: function () {
             // No current namespace means no authenticated page: never submit.
             if (!accountId()) {
-                return Promise.resolve({ synced: 0, failed: 0, authBlocked: 0 });
+                return Promise.resolve({ synced: 0, failed: 0, authBlocked: 0, syncedKinds: [] });
             }
 
             // Never fall back to navigator.onLine: it is true on a LAN-only
@@ -349,12 +349,12 @@
             var online = window.PTOnline ? window.PTOnline.isOnline() : false;
 
             if (flushing || !online) {
-                return Promise.resolve({ synced: 0, failed: 0, authBlocked: 0 });
+                return Promise.resolve({ synced: 0, failed: 0, authBlocked: 0, syncedKinds: [] });
             }
 
             flushing = true;
             registerSync();
-            var result = { synced: 0, failed: 0, authBlocked: 0 };
+            var result = { synced: 0, failed: 0, authBlocked: 0, syncedKinds: [] };
 
             return api.all().then(function (allEntries) {
                 var now = Date.now();
@@ -479,6 +479,9 @@
                                         clearLocalCart(entry.accountId);
                                         return api.remove(entry.id).then(function () {
                                             result.synced += 1;
+                                            if (result.syncedKinds.indexOf(entry.kind) === -1) {
+                                                result.syncedKinds.push(entry.kind);
+                                            }
                                         });
                                     }
 

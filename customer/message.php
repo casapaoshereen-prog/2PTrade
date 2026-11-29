@@ -73,6 +73,9 @@ try {
     $messages = $stmt->fetchAll(PDO::FETCH_ASSOC);
 } catch (Throwable $e) {
     error_log("Message page error: " . $e->getMessage());
+    // A degraded 200 response must not be treated as fresh message history by
+    // the post-sync section refresher. The user-facing notice is unchanged.
+    http_response_code(500);
     $dbError = "Unable to process your request right now. Please try again later.";
     $message = "";
     $messageType = "";
@@ -266,7 +269,7 @@ $customerName = $_SESSION["name"] ?? "Customer";
     </section>
 
     <!-- MESSAGE HISTORY -->
-    <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+    <section id="messageHistory" class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
         <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
             <h2 class="text-lg font-semibold text-gray-900">
                 Message History
@@ -406,6 +409,18 @@ $customerName = $_SESSION["name"] ?? "Customer";
             });
         });
     }());
+
+    window.addEventListener("DOMContentLoaded", function () {
+        if (!window.PTSyncRefresh || typeof window.PTSyncRefresh.register !== "function") {
+            return;
+        }
+
+        window.PTSyncRefresh.register({
+            id: "customer-message-history",
+            kinds: ["message"],
+            selectors: ["#messageHistory"]
+        });
+    });
 
     lucide.createIcons();
 </script>
