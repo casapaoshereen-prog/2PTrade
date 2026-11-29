@@ -16,6 +16,25 @@
     var dbPromise = null;
     var flushing = false;
 
+    // Offline mode is read-only. The static offline shell is always view-only,
+    // and online pages must not queue mutations while the connectivity gate
+    // reports offline. Reads still work so saved data can be displayed.
+    function viewOnly() {
+        return window.PT_OFFLINE_VIEW_ONLY === true;
+    }
+
+    function offlineNow() {
+        return !!(
+            window.PTOnline &&
+            typeof window.PTOnline.isOnline === 'function' &&
+            window.PTOnline.isOnline() === false
+        );
+    }
+
+    function mutationsBlocked() {
+        return viewOnly() || offlineNow();
+    }
+
     var ENDPOINTS = {
         order: 'api/offline-order.php',
         message: 'api/offline-message.php',
@@ -203,6 +222,10 @@
 
     var api = {
         enqueue: function (record) {
+            if (mutationsBlocked()) {
+                return Promise.reject(new Error('Offline viewing is read-only. Reconnect to make changes.'));
+            }
+
             var account = accountId();
             if (!account) {
                 return Promise.reject(new Error('Sign in again before saving an offline action.'));
@@ -323,6 +346,10 @@
         },
 
         retry: function (id) {
+            if (mutationsBlocked()) {
+                return Promise.resolve(null);
+            }
+
             return api.all().then(function (entries) {
                 var entry = (entries || []).filter(function (item) {
                     return item.id === id;
@@ -346,6 +373,10 @@
         },
 
         flush: function () {
+            if (mutationsBlocked()) {
+                return Promise.resolve({ synced: 0, failed: 0, authBlocked: 0, syncedKinds: [] });
+            }
+
             // No current namespace means no authenticated page: never submit.
             if (!accountId()) {
                 return Promise.resolve({ synced: 0, failed: 0, authBlocked: 0, syncedKinds: [] });
@@ -562,6 +593,8 @@
     window.PTOfflineQueue = api;
 
     window.addEventListener('online', function () {
+        if (viewOnly()) return;
+
         if (window.PTOnline) {
             window.PTOnline.check().then(function (online) {
                 if (online) api.flush();
@@ -570,12 +603,16 @@
     });
 
     window.addEventListener('pt:connectivity', function (event) {
+        if (viewOnly()) return;
+
         if (event.detail && event.detail.online) {
             api.flush();
         }
     });
 
     window.addEventListener('message', function (event) {
+        if (viewOnly()) return;
+
         if (event.data && event.data.type === 'PT_FLUSH_OUTBOX') {
             api.flush();
         }

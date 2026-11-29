@@ -13,6 +13,10 @@
     }
     window.PT_OFFLINE_APP_LOADED = true;
 
+    // This shell never writes to the outbox. Saved data is displayed only.
+    var VIEW_ONLY = true;
+    window.PT_OFFLINE_VIEW_ONLY = VIEW_ONLY;
+
     var VIEWS = {
         owner: [
             'owner/dashboard',
@@ -30,12 +34,12 @@
 
     var TITLES = {
         'owner/dashboard': ['Dashboard', 'Saved shop overview. Information may be outdated.'],
-        'owner/products': ['Products / Inventory', 'Saved products and queued offline changes.'],
+        'owner/products': ['Products / Inventory', 'Saved products and inventory. Changes require internet.'],
         'owner/orders': ['Orders', 'Recently saved orders. Live order changes require internet.'],
         'owner/messages': ['Messages', 'Recently saved conversations. Replies require internet.'],
-        'customer/home': ['Product Catalog', 'Saved catalog. Prices and stock are checked by the server when you order.'],
-        'customer/product-details': ['Product Details', 'Saved product information. Buy Now is saved as Cash on Delivery.'],
-        'customer/messages': ['Messages', 'Your saved conversation with the owner.'],
+        'customer/home': ['Product Catalog', 'Saved catalog. Prices and stock are checked online when you order.'],
+        'customer/product-details': ['Product Details', 'Saved product information. Ordering requires internet.'],
+        'customer/messages': ['Messages', 'Your saved conversation with the owner. Replies require internet.'],
         'customer/order-history': ['Order History', 'Recently saved orders. Live updates require internet.']
     };
 
@@ -76,13 +80,6 @@
         return date.toLocaleString();
     }
 
-    function queueKey() {
-        if (window.crypto && window.crypto.randomUUID) {
-            return window.crypto.randomUUID();
-        }
-        return 'o' + Date.now() + '-' + Math.random().toString(36).slice(2, 12);
-    }
-
     function defaultView(role) {
         return role === 'owner' ? 'owner/dashboard' : 'customer/home';
     }
@@ -94,20 +91,6 @@
         } catch (error) {}
         var allowed = VIEWS[role] || [];
         return allowed.indexOf(requested) !== -1 ? requested : defaultView(role);
-    }
-
-    function setNotice(text, type) {
-        var notice = document.getElementById('appNotice');
-        if (!notice) return;
-        notice.style.display = 'block';
-        notice.className = 'mb-6 rounded-lg border px-4 py-3 text-sm ' + (
-            type === 'error'
-                ? 'border-red-200 bg-red-50 text-red-700'
-                : type === 'warning'
-                    ? 'border-amber-300 bg-amber-50 text-amber-900'
-                    : 'border-green-200 bg-green-50 text-green-800'
-        );
-        notice.textContent = text;
     }
 
     function unavailable(message) {
@@ -162,45 +145,6 @@
         scroll.appendChild(element);
         wrap.appendChild(scroll);
         return wrap;
-    }
-
-    function field(labelText, input) {
-        var wrap = el('div');
-        wrap.appendChild(el('label', 'mb-2 block text-sm font-semibold text-gray-700', labelText));
-        input.className = 'w-full rounded-lg border border-gray-300 px-4 py-3 text-sm outline-none focus:border-green-600 focus:ring-2 focus:ring-green-100';
-        wrap.appendChild(input);
-        return wrap;
-    }
-
-    function numberInput(value, min, step) {
-        var input = el('input');
-        input.type = 'number';
-        input.min = min || '0';
-        input.step = step || '0.01';
-        input.value = value === undefined || value === null ? '' : String(value);
-        input.required = true;
-        return input;
-    }
-
-    function textInput(value, maxLength) {
-        var input = el('input');
-        input.type = 'text';
-        if (maxLength) input.maxLength = maxLength;
-        if (value !== undefined && value !== null) input.value = String(value);
-        input.required = true;
-        return input;
-    }
-
-    function selectInput(options, selected) {
-        var select = el('select');
-        options.forEach(function (option) {
-            var node = el('option', '', option);
-            node.value = option;
-            if (option === selected) node.selected = true;
-            select.appendChild(node);
-        });
-        select.required = true;
-        return select;
     }
 
     function button(label, className) {
@@ -311,60 +255,11 @@
     function renderOwnerProducts(main, snapshot) {
         var products = (snapshot && snapshot.data && snapshot.data.products) || [];
 
-        var addCard = card('mb-8');
-        addCard.appendChild(el('h2', 'text-lg font-semibold text-gray-900', 'Add Product Offline'));
-        addCard.appendChild(el('p', 'mt-1 text-sm text-gray-600', 'Saved here and synced after the next verified online sign-in.'));
-
-        var addForm = el('form', 'mt-5 grid grid-cols-1 gap-4 md:grid-cols-2');
-        var category = selectInput(['Chicken', 'Pork'], 'Chicken');
-        var name = textInput('', 100);
-        var description = el('textarea');
-        description.rows = 2;
-        description.maxLength = 1000;
-        var price = numberInput('0', '0', '0.01');
-        var stock = numberInput('0', '0', '0.01');
-        var unit = selectInput(['kg', 'piece'], 'kg');
-
-        addForm.appendChild(field('Category', category));
-        addForm.appendChild(field('Product name', name));
-        addForm.appendChild(field('Description', description));
-        addForm.appendChild(field('Price', price));
-        addForm.appendChild(field('Stock', stock));
-        addForm.appendChild(field('Unit', unit));
-
-        var addButton = button('Queue Add', 'rounded-lg bg-green-700 px-4 py-3 text-sm font-semibold text-white hover:bg-green-800 md:col-span-2');
-        addButton.type = 'submit';
-        addForm.appendChild(addButton);
-        addCard.appendChild(addForm);
-        main.appendChild(addCard);
-
-        addForm.addEventListener('submit', function (event) {
-            event.preventDefault();
-            if (!window.PTOfflineQueue || !name.value.trim()) {
-                setNotice('Enter a product name to save this change.', 'error');
-                return;
-            }
-
-            window.PTOfflineQueue.enqueue({
-                kind: 'product',
-                payload: {
-                    action: 'add',
-                    idempotency_key: queueKey(),
-                    category: category.value,
-                    name: name.value.trim(),
-                    description: description.value.trim(),
-                    price: price.value,
-                    stock: stock.value,
-                    unit: unit.value
-                }
-            }).then(function () {
-                name.value = '';
-                description.value = '';
-                setNotice('Product add saved on this device. It will sync after online sign-in.');
-            }).catch(function (error) {
-                setNotice((error && error.message) || 'Unable to save this product offline.', 'error');
-            });
-        });
+        main.appendChild(el(
+            'p',
+            'mb-6 text-sm text-gray-600',
+            'View only. Inventory changes require an internet connection.'
+        ));
 
         if (products.length === 0) {
             main.appendChild(unavailable(
@@ -374,86 +269,18 @@
         }
 
         var rows = products.map(function (product) {
-            var inventoryForm = el('form', 'flex flex-wrap items-end gap-2');
-            var stockInput = numberInput(product.stock, '0', '0.01');
-            var priceInput = numberInput(product.price, '0', '0.01');
-            stockInput.setAttribute('aria-label', 'Stock for ' + product.name);
-            priceInput.setAttribute('aria-label', 'Price for ' + product.name);
-
-            inventoryForm.appendChild(field('Stock', stockInput));
-            inventoryForm.appendChild(field('Price', priceInput));
-
-            var saveButton = button('Save', 'rounded-lg bg-green-700 px-3 py-2 text-xs font-semibold text-white');
-            saveButton.type = 'submit';
-            inventoryForm.appendChild(saveButton);
-
-            var deleteButton = button('Delete', 'rounded-lg border border-red-300 px-3 py-2 text-xs font-semibold text-red-700');
-            deleteButton.addEventListener('click', function () {
-                if (!window.confirm('Queue deletion of ' + product.name + '?')) return;
-
-                window.PTOfflineQueue.enqueue({
-                    kind: 'product_delete',
-                    payload: {
-                        action: 'delete',
-                        idempotency_key: queueKey(),
-                        product_id: product.id,
-                        expected: {
-                            category: String(product.category || ''),
-                            name: String(product.name || ''),
-                            description: String(product.description || ''),
-                            price: String(product.price || ''),
-                            stock: String(product.stock || ''),
-                            unit: String(product.unit || ''),
-                            status: String(product.status || ''),
-                            image: String(product.image || ''),
-                            created_at: String(product.created_at || '')
-                        }
-                    }
-                }).then(function () {
-                    setNotice('Product deletion saved on this device.');
-                }).catch(function (error) {
-                    setNotice((error && error.message) || 'Unable to save this deletion.', 'error');
-                });
-            });
-            inventoryForm.appendChild(deleteButton);
-
-            inventoryForm.addEventListener('submit', function (event) {
-                event.preventDefault();
-                window.PTOfflineQueue.enqueue({
-                    kind: 'product_update',
-                    payload: {
-                        action: 'update',
-                        idempotency_key: queueKey(),
-                        product_id: product.id,
-                        changes: {
-                            stock: stockInput.value,
-                            price: priceInput.value
-                        },
-                        expected: {
-                            stock: String(product.stock || ''),
-                            price: String(product.price || '')
-                        }
-                    }
-                }).then(function () {
-                    setNotice('Inventory change saved on this device.');
-                }).catch(function (error) {
-                    setNotice((error && error.message) || 'Unable to save this change.', 'error');
-                });
-            });
-
             return [
                 '#' + product.id,
                 product.category || '—',
                 product.name || '—',
                 money(product.price),
                 String(product.stock || '0') + ' ' + (product.unit || ''),
-                product.status || '—',
-                inventoryForm
+                product.status || '—'
             ];
         });
 
         main.appendChild(table(
-            ['ID', 'Category', 'Name', 'Price', 'Stock', 'Status', 'Offline actions'],
+            ['ID', 'Category', 'Name', 'Price', 'Stock', 'Status'],
             rows
         ));
     }
@@ -631,8 +458,7 @@
             return;
         }
 
-        var layout = el('div', 'grid grid-cols-1 gap-6 lg:grid-cols-5');
-        var info = card('lg:col-span-3');
+        var info = card('');
         info.appendChild(el('h2', 'text-2xl font-bold text-gray-900', product.name || 'Product'));
         info.appendChild(el('p', 'mt-2 text-sm text-gray-600', product.category || ''));
         info.appendChild(el('p', 'mt-4 text-2xl font-bold text-green-800', money(product.price)));
@@ -646,97 +472,28 @@
             'mt-4 text-sm font-semibold text-gray-700',
             'Saved stock: ' + String(product.stock || '0') + ' ' + (product.unit || '')
         ));
-        layout.appendChild(info);
-
-        var orderCard = card('lg:col-span-2');
-        orderCard.appendChild(el('h2', 'text-lg font-semibold text-gray-900', 'Buy Now Offline'));
-        orderCard.appendChild(el(
+        info.appendChild(el(
             'p',
-            'mt-2 text-sm text-gray-600',
-            'The order is saved locally as Cash on Delivery. Server stock and price are rechecked on sync.'
+            'mt-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900',
+            'View only. Ordering requires an internet connection.'
         ));
-
-        var form = el('form', 'mt-5 space-y-4');
-        var quantity = numberInput('1', '0.01', '0.01');
-        var address = textInput('', 1000);
-        var contact = textInput('', 11);
-        contact.inputMode = 'numeric';
-        contact.addEventListener('input', function () {
-            contact.value = contact.value.replace(/[^0-9]/g, '').slice(0, 11);
-        });
-
-        var estimated = el('p', 'text-xl font-bold text-green-800', money(0));
-        quantity.addEventListener('input', function () {
-            estimated.textContent = money((Number(quantity.value) || 0) * (Number(product.price) || 0));
-        });
-
-        form.appendChild(field('Quantity (' + (product.unit || '') + ')', quantity));
-        form.appendChild(el('div', 'rounded-lg bg-green-50 px-4 py-3', estimated));
-        form.appendChild(field('Delivery address', address));
-        form.appendChild(field('Contact number (09XXXXXXXXX)', contact));
-
-        var submit = button('Save Offline Order', 'w-full rounded-lg bg-green-700 px-5 py-3 font-semibold text-white');
-        submit.type = 'submit';
-        form.appendChild(submit);
-        orderCard.appendChild(form);
-        layout.appendChild(orderCard);
-        main.appendChild(layout);
-
-        form.addEventListener('submit', function (event) {
-            event.preventDefault();
-            var amount = Number(quantity.value);
-            var maximum = Number(product.stock);
-
-            if (!(amount > 0) || amount > maximum || amount > 1000) {
-                setNotice('Enter a quantity within the saved stock.', 'error');
-                return;
-            }
-            if (!address.value.trim()) {
-                setNotice('Enter a delivery address.', 'error');
-                return;
-            }
-            if (!/^09[0-9]{9}$/.test(contact.value.trim())) {
-                setNotice('Enter an 11-digit mobile number starting with 09.', 'error');
-                return;
-            }
-            if (!window.PTOfflineCart || !window.PTOfflineQueue) {
-                setNotice('Offline ordering is not available in this browser.', 'error');
-                return;
-            }
-
-            window.PTOfflineCart.set({
-                product_id: product.id,
-                name: product.name,
-                price: product.price,
-                unit: product.unit,
-                quantity: amount
-            }).then(function () {
-                return window.PTOfflineQueue.enqueue({
-                    kind: 'order',
-                    payload: {
-                        idempotency_key: queueKey(),
-                        delivery_address: address.value.trim(),
-                        contact_number: contact.value.trim(),
-                        payment_method: 'Cash on Delivery',
-                        items: [{ product_id: product.id, quantity: amount }]
-                    }
-                });
-            }).then(function () {
-                setNotice('Order saved on this device. It will sync after a verified online sign-in.');
-            }).catch(function (error) {
-                setNotice((error && error.message) || 'Unable to save this order offline.', 'error');
-            });
-        });
+        main.appendChild(info);
     }
 
     function renderCustomerMessages(main, snapshot) {
         var messages = (snapshot && snapshot.data && snapshot.data.messages) || [];
+
+        main.appendChild(el(
+            'p',
+            'mb-6 text-sm text-gray-600',
+            'View only. Replying requires an internet connection.'
+        ));
+
         var thread = card('mb-8');
         thread.appendChild(el('h2', 'text-lg font-semibold text-gray-900', 'Conversation'));
 
         if (messages.length === 0) {
             thread.appendChild(unavailable('No saved messages are available offline yet.'));
-            main.appendChild(thread);
         } else {
             messages.forEach(function (message) {
                 thread.appendChild(el(
@@ -749,50 +506,9 @@
                     message.message
                 ));
             });
-            main.appendChild(thread);
         }
 
-        var sendCard = card('mb-8');
-        sendCard.appendChild(el('h2', 'text-lg font-semibold text-gray-900', 'Send a Message Offline'));
-        var form = el('form', 'mt-4 space-y-4');
-        var textarea = el('textarea');
-        textarea.rows = 5;
-        textarea.maxLength = 5000;
-        textarea.placeholder = 'Type your message here...';
-        textarea.required = true;
-        form.appendChild(field('Your message', textarea));
-
-        var send = button('Queue Message', 'w-full rounded-lg bg-green-700 px-5 py-3 font-semibold text-white');
-        send.type = 'submit';
-        form.appendChild(send);
-        sendCard.appendChild(form);
-        main.appendChild(sendCard);
-
-        form.addEventListener('submit', function (event) {
-            event.preventDefault();
-            var text = textarea.value.trim();
-            if (!text || text.length > 5000) {
-                setNotice('Enter a message of 1 to 5000 characters.', 'error');
-                return;
-            }
-            if (!window.PTOfflineQueue) {
-                setNotice('Offline messaging is not available in this browser.', 'error');
-                return;
-            }
-
-            window.PTOfflineQueue.enqueue({
-                kind: 'message',
-                payload: {
-                    idempotency_key: queueKey(),
-                    message: text
-                }
-            }).then(function () {
-                textarea.value = '';
-                setNotice('Message saved on this device. It will sync after a verified online sign-in.');
-            }).catch(function (error) {
-                setNotice((error && error.message) || 'Unable to save this message offline.', 'error');
-            });
-        });
+        main.appendChild(thread);
     }
 
     function renderCustomerOrderHistory(main, snapshot) {
@@ -981,16 +697,6 @@
                 }
 
                 draw();
-
-                window.addEventListener('pt:sync-result', function (event) {
-                    var detail = event && event.detail ? event.detail : {};
-                    if (!(Number(detail.synced) > 0)) return;
-                    setNotice(
-                        'Pending actions synced. Saved offline data refreshes after your next online sign-in.',
-                        'success'
-                    );
-                    draw();
-                });
             });
         });
     }

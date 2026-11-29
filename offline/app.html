@@ -16,6 +16,10 @@
             if (path.charAt(path.length - 1) !== '/') path += '/';
             window.PT_APP_BASE = path;
 
+            // The offline shell only displays saved data. No queued action may
+            // be created or replayed from this page.
+            window.PT_OFFLINE_VIEW_ONLY = true;
+
             var base = document.createElement('base');
             base.href = path;
             document.head.appendChild(base);
