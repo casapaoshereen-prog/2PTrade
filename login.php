@@ -1,10 +1,27 @@
 <?php
 require_once __DIR__ . "/config/bootstrap.php";
 
+$isAjax = strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest'
+    || strpos((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json') !== false;
+
+function login_json_out(array $payload, int $status = 200): never
+{
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    no_cache_headers();
+    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
 // Post/Redirect/Get: every failed POST ends with a redirect, so refreshing
 // the page never asks "Resubmit the form?" and cannot replay a stale token.
 function login_flash_redirect(string $message, string $enteredUsername = ''): never
 {
+    global $isAjax;
+    if ($isAjax) {
+        login_json_out(['ok' => false, 'error' => $message], 400);
+    }
+
     $_SESSION['login_flash'] = $message;
     $_SESSION['login_flash_username'] = $enteredUsername;
     $_SESSION['login_flash_type'] = 'error';
@@ -24,6 +41,13 @@ $csrfFailed = !verify_csrf_request(false);
 
 if ($csrfFailed) {
     csrf_rotate();
+    if ($isAjax) {
+        login_json_out([
+            'ok' => false,
+            'error' => 'Session refreshed. Please log in again.',
+            'csrf_token' => csrf_token(),
+        ], 403);
+    }
     login_flash_redirect('Session refreshed. Please log in again.');
 }
 
@@ -80,12 +104,20 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
                     'role' => $user['role'],
                 ]);
 
-                if ($user["role"] === "owner") {
-                    header("Location: owner/dashboard.php");
-                    exit;
+                $redirect = $user["role"] === "owner"
+                    ? "owner/dashboard.php"
+                    : "customer/home.php";
+
+                if ($isAjax) {
+                    login_json_out([
+                        'ok' => true,
+                        'redirect' => $redirect,
+                        'role' => (string) $user["role"],
+                        'csrf_token' => csrf_token(),
+                    ]);
                 }
 
-                header("Location: customer/home.php");
+                header("Location: " . $redirect);
                 exit;
             }
 
@@ -283,13 +315,13 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
             loginButton.textContent = "Signing in...";
 
             function waitForOfflineIdentity(timeoutMs) {
-                if (window.PTOfflineIdentity && typeof window.PTOfflineIdentity.unlock === 'function') {
+                if (window.PTOfflineIdentity) {
                     return Promise.resolve(window.PTOfflineIdentity);
                 }
                 return new Promise(function (resolve) {
                     var started = Date.now();
                     var timer = setInterval(function () {
-                        if (window.PTOfflineIdentity && typeof window.PTOfflineIdentity.unlock === 'function') {
+                        if (window.PTOfflineIdentity) {
                             clearInterval(timer);
                             resolve(window.PTOfflineIdentity);
                             return;
@@ -302,18 +334,87 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
                 });
             }
 
-            window.PTOnline.resolve().then(function (online) {
-                if (online) {
-                    // form.submit() skips submit events, so the guarded form
-                    // cannot be posted again by a repeated click or Enter key.
-                    loginForm.submit();
-                    return;
-                }
+            function appUrl(path) {
+                var base = window.PT_APP_BASE || new URL("./", document.baseURI).href;
+                return new URL(path, base).href;
+            }
 
+            function enrollOfflineAfterLogin(username, passwordValue, csrfToken) {
+                return waitForOfflineIdentity(2500).then(function (identityApi) {
+                    if (!identityApi || typeof identityApi.enroll !== 'function') {
+                        return false;
+                    }
+
+                    return fetch(appUrl('api/offline-state.php'), {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        cache: 'no-store',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-Requested-With': 'XMLHttpRequest'
+                        },
+                        body: JSON.stringify({
+                            csrf_token: csrfToken || '',
+                            username: username,
+                            password: passwordValue
+                        })
+                    }).then(function (response) {
+                        return response.json().catch(function () { return {}; }).then(function (data) {
+                            if (!response.ok || !data || data.ok !== true || data.verified !== true) {
+                                return false;
+                            }
+                            return identityApi.enroll(username, passwordValue, data)
+                                .then(function () { return true; })
+                                .catch(function () { return false; });
+                        });
+                    }).catch(function () {
+                        return false;
+                    });
+                });
+            }
+
+            window.PTOnline.resolve().then(function (online) {
                 var username = (document.getElementById("username").value || "");
                 var passwordValue = (document.getElementById("password").value || "");
+
+                if (online) {
+                    var formData = new FormData(loginForm);
+                    return fetch(loginForm.action || 'login.php', {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        cache: 'no-store',
+                        headers: {
+                            'Accept': 'application/json',
+                            'X-Requested-With': 'XMLHttpRequest'
+                        },
+                        body: formData
+                    }).then(function (response) {
+                        return response.json().catch(function () { return {}; }).then(function (data) {
+                            return { response: response, data: data || {} };
+                        });
+                    }).then(function (result) {
+                        var response = result.response;
+                        var data = result.data;
+
+                        if (!response.ok || !data.ok) {
+                            if (data.csrf_token) {
+                                var tokenInput = loginForm.querySelector('input[name="csrf_token"]');
+                                if (tokenInput) tokenInput.value = data.csrf_token;
+                            }
+                            throw new Error(data.error || 'Unable to log in right now. Please try again.');
+                        }
+
+                        return enrollOfflineAfterLogin(username, passwordValue, data.csrf_token)
+                            .catch(function () { return false; })
+                            .then(function () {
+                                location.replace(appUrl(data.redirect || 'login.php'));
+                            });
+                    });
+                }
+
                 return waitForOfflineIdentity(2500).then(function (identityApi) {
-                    if (!identityApi) {
+                    if (!identityApi || typeof identityApi.unlock !== 'function') {
                         throw new Error(
                             "Offline sign-in is not available right now. Reconnect and sign in online again."
                         );
@@ -323,11 +424,10 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
                         window.PT_OFFLINE_ACCOUNT_ID = identity.accountId;
                         window.PT_OFFLINE_ACCOUNT_ID_PREVIOUS = identity.previousAccountId || "";
                         window.PT_USER_ROLE = identity.role;
-                        var base = window.PT_APP_BASE || new URL("./", document.baseURI).href;
-                        var target = new URL("offline/app.html", base);
+                        var target = new URL(appUrl('offline/app.html'));
                         target.searchParams.set(
-                            "view",
-                            identity.role === "owner" ? "owner/dashboard" : "customer/home"
+                            'view',
+                            identity.role === 'owner' ? 'owner/dashboard' : 'customer/home'
                         );
                         location.replace(target.href);
                     });
