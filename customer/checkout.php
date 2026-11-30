@@ -4,6 +4,9 @@ require_role(['customer']);
 verify_csrf_request();
 
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../src/order-schema.php';
+
+ensure_orders_full_name_column($pdo);
 
 // CHECK CART
 // The offline template is prefetched while the user is online. It renders an
@@ -18,6 +21,9 @@ if (empty($_SESSION["cart"]) && !$isOfflineTemplate) {
 $cart = $isOfflineTemplate ? [] : $_SESSION["cart"];
 $message = "";
 $customerName = $_SESSION["name"] ?? "Customer";
+$fullNameValue = is_string($_POST["full_name"] ?? null)
+    ? trim($_POST["full_name"])
+    : trim((string) ($_SESSION["name"] ?? ""));
 
 // Static GCash payment details shown with the QR code on checkout.
 // Keep these in sync with uploads/gcash-qr.png.
@@ -97,6 +103,9 @@ try {
 }
 
 if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
+    $fullName = is_string($_POST["full_name"] ?? null)
+        ? trim($_POST["full_name"])
+        : "";
     $deliveryAddress = trim($_POST["delivery_address"] ?? "");
     $contactNumber = trim($_POST["contact_number"] ?? "");
     $paymentMethod = trim($_POST["payment_method"] ?? "");
@@ -105,11 +114,20 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
     $uploadedFilePath = null;
 
     if (
+        $fullName === "" ||
         $deliveryAddress === "" ||
         $contactNumber === "" ||
         $paymentMethod === ""
     ) {
         $message = "Please complete all checkout information.";
+
+    } elseif (
+        (function_exists("mb_strlen")
+            ? mb_strlen($fullName, "UTF-8")
+            : strlen($fullName)) > 150 ||
+        !preg_match("/^[\p{L}\p{M} .,'\-]+$/u", $fullName)
+    ) {
+        $message = "Please enter a valid full name (letters, spaces, and . , ' - only).";
 
     } elseif (
         strlen($deliveryAddress) > 1000 ||
@@ -260,6 +278,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
             $stmt = $pdo->prepare("
                 INSERT INTO orders (
                     customer_id,
+                    full_name,
                     subtotal_amount,
                     delivery_fee,
                     total_amount,
@@ -270,11 +289,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
                     payment_proof,
                     status
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ");
 
             $stmt->execute([
                 $_SESSION["user_id"],
+                $fullName,
                 $subtotalAmount,
                 $deliveryFee,
                 $totalAmount,
@@ -620,6 +640,25 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
                     type="hidden"
                     name="csrf_token"
                     value="<?= htmlspecialchars($_SESSION["csrf_token"], ENT_QUOTES, "UTF-8") ?>">
+
+                <div>
+                    <label for="full_name"
+                           class="mb-2 block text-sm font-medium text-gray-700">
+                        Full Name
+                    </label>
+
+                    <input
+                        type="text"
+                        id="full_name"
+                        name="full_name"
+                        maxlength="150"
+                        autocomplete="name"
+                        required
+                        placeholder="Enter your full name"
+                        value="<?= htmlspecialchars($fullNameValue, ENT_QUOTES, "UTF-8") ?>"
+                        class="w-full rounded-lg border border-gray-300 px-4 py-3 text-sm outline-none transition focus:border-green-600 focus:ring-2 focus:ring-green-100"
+                    >
+                </div>
 
                 <div>
                     <label for="delivery_address"

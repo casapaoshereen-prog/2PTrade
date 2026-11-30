@@ -7,6 +7,24 @@ ALTER TABLE `orders`
   ENUM('Pending','Confirmed','Processing','Ready','Completed','Cancelled')
   NOT NULL DEFAULT 'Pending';
 
+-- Recipient full name collected on checkout. Added conditionally because
+-- MySQL and TiDB do not support ADD COLUMN ... IF NOT EXISTS.
+SET @pt_add_orders_full_name = (
+    SELECT COUNT(*)
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'orders'
+      AND COLUMN_NAME = 'full_name'
+);
+SET @pt_orders_full_name_sql = IF(
+    @pt_add_orders_full_name = 0,
+    'ALTER TABLE `orders` ADD COLUMN `full_name` VARCHAR(150) NOT NULL DEFAULT '''' AFTER `customer_id`',
+    'SELECT 1'
+);
+PREPARE pt_orders_full_name_stmt FROM @pt_orders_full_name_sql;
+EXECUTE pt_orders_full_name_stmt;
+DEALLOCATE PREPARE pt_orders_full_name_stmt;
+
 CREATE TABLE IF NOT EXISTS `push_subscriptions` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
     `user_id` INT NOT NULL,

@@ -47,6 +47,10 @@ if ($dbError === "" && !$order) {
 }
 
 $customerName = $_SESSION["name"] ?? "Customer";
+$orderFullName = $order ? trim((string) ($order["full_name"] ?? "")) : "";
+if ($orderFullName === "") {
+    $orderFullName = $customerName;
+}
 
 // PAYMENT STATUS
 $paymentStatus = $order["payment_status"] ?? null;
@@ -295,6 +299,14 @@ $paymentStatusColor =
                         <span class="w-fit rounded-full bg-yellow-100 px-3 py-1 text-sm font-semibold text-yellow-800">
                             <?= htmlspecialchars($order["status"]) ?>
                         </span>
+                    </div>
+
+                    <div class="border-b border-gray-200 pb-4">
+                        <p class="mb-1 text-sm text-gray-500">Full Name</p>
+
+                        <p class="break-all font-medium text-gray-800">
+                            <?= htmlspecialchars($orderFullName) ?>
+                        </p>
                     </div>
 
                     <div class="border-b border-gray-200 pb-4">

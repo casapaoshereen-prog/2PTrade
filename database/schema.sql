@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS `products` (
 CREATE TABLE IF NOT EXISTS `orders` (
   `id` INT NOT NULL AUTO_INCREMENT,
   `customer_id` INT NOT NULL,
+  `full_name` VARCHAR(150) NOT NULL DEFAULT '',
   `subtotal_amount` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   `delivery_fee` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   `total_amount` DECIMAL(10,2) NOT NULL DEFAULT 0.00,

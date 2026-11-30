@@ -11,6 +11,7 @@ require_role(['customer']);
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../src/inventory.php';
 require_once __DIR__ . '/../src/push.php';
+require_once __DIR__ . '/../src/order-schema.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -139,6 +140,11 @@ if ($customerId <= 0) {
     json_out(['ok' => false, 'error' => 'Your session expired. Please log in again.'], 403);
 }
 
+$fullName = trim(is_string($data['full_name'] ?? null) ? $data['full_name'] : '');
+if ($fullName === '') {
+    // Orders queued before this field existed fall back to the account name.
+    $fullName = trim((string) ($_SESSION['name'] ?? ''));
+}
 $address = trim(is_string($data['delivery_address'] ?? null) ? $data['delivery_address'] : '');
 $contact = trim(is_string($data['contact_number'] ?? null) ? $data['contact_number'] : '');
 $key = is_string($data['idempotency_key'] ?? null)
@@ -146,7 +152,12 @@ $key = is_string($data['idempotency_key'] ?? null)
     : '';
 $items = $data['items'] ?? null;
 
+$fullNameLength = function_exists('mb_strlen')
+    ? mb_strlen($fullName, 'UTF-8')
+    : strlen($fullName);
+
 if (
+    $fullName === '' || $fullNameLength > 150 ||
     $address === '' || strlen($address) > 1000 ||
     !preg_match('/^09[0-9]{9}$/', $contact) ||
     $key === '' || strlen($key) > 64 ||
@@ -186,6 +197,7 @@ try {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     ");
     ensure_offline_order_customer_key_index($pdo);
+    ensure_orders_full_name_column($pdo);
 
     $pdo->beginTransaction();
 
@@ -253,14 +265,15 @@ try {
 
     $stmt = $pdo->prepare("
         INSERT INTO orders (
-            customer_id, subtotal_amount, delivery_fee, total_amount,
+            customer_id, full_name, subtotal_amount, delivery_fee, total_amount,
             delivery_address, contact_number, payment_method,
             payment_status, payment_proof, status
         )
-        VALUES (?, ?, ?, ?, ?, ?, 'Cash on Delivery', NULL, NULL, 'Pending')
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'Cash on Delivery', NULL, NULL, 'Pending')
     ");
     $stmt->execute([
         $customerId,
+        $fullName,
         $subtotal,
         $deliveryFee,
         $total,

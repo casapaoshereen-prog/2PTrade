@@ -5,6 +5,9 @@ verify_csrf_request();
 
 require_once __DIR__ . "/../config/database.php";
 require_once __DIR__ . "/../src/push.php";
+require_once __DIR__ . "/../src/order-schema.php";
+
+ensure_orders_full_name_column($pdo);
 
 $message = "";
 $messageType = "success";
@@ -126,12 +129,13 @@ if ($search !== "") {
     $stmt = $pdo->prepare("
         SELECT
             o.*,
-            u.name AS customer_name
+            COALESCE(NULLIF(o.full_name, ''), u.name) AS customer_name
         FROM orders o
         INNER JOIN users u ON o.customer_id = u.id
         WHERE
             CAST(o.id AS CHAR) LIKE ?
             OR u.name LIKE ?
+            OR o.full_name LIKE ?
             OR o.status LIKE ?
         ORDER BY o.created_at DESC
     ");
@@ -141,13 +145,14 @@ if ($search !== "") {
     $stmt->execute([
         $searchTerm,
         $searchTerm,
+        $searchTerm,
         $searchTerm
     ]);
 } else {
     $stmt = $pdo->query("
         SELECT
             o.*,
-            u.name AS customer_name
+            COALESCE(NULLIF(o.full_name, ''), u.name) AS customer_name
         FROM orders o
         INNER JOIN users u ON o.customer_id = u.id
         ORDER BY o.created_at DESC
