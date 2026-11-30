@@ -16,9 +16,10 @@
     var dbPromise = null;
     var flushing = false;
 
-    // Offline mode is read-only. The static offline shell is always view-only,
-    // and online pages must not queue mutations while the connectivity gate
-    // reports offline. Reads still work so saved data can be displayed.
+    // Offline mode is read-only for new mutations. The static offline shell is
+    // always view-only, and online pages must not queue mutations while the
+    // connectivity gate reports offline. Old pending operations may still sync
+    // after reconnection when a valid session is available.
     function viewOnly() {
         return window.PT_OFFLINE_VIEW_ONLY === true;
     }
@@ -33,6 +34,10 @@
 
     function mutationsBlocked() {
         return viewOnly() || offlineNow();
+    }
+
+    function canSync() {
+        return !offlineNow();
     }
 
     var ENDPOINTS = {
@@ -346,7 +351,7 @@
         },
 
         retry: function (id) {
-            if (mutationsBlocked()) {
+            if (!canSync()) {
                 return Promise.resolve(null);
             }
 
@@ -373,7 +378,7 @@
         },
 
         flush: function () {
-            if (mutationsBlocked()) {
+            if (!canSync()) {
                 return Promise.resolve({ synced: 0, failed: 0, authBlocked: 0, syncedKinds: [] });
             }
 
@@ -593,8 +598,6 @@
     window.PTOfflineQueue = api;
 
     window.addEventListener('online', function () {
-        if (viewOnly()) return;
-
         if (window.PTOnline) {
             window.PTOnline.check().then(function (online) {
                 if (online) api.flush();
@@ -603,16 +606,12 @@
     });
 
     window.addEventListener('pt:connectivity', function (event) {
-        if (viewOnly()) return;
-
         if (event.detail && event.detail.online) {
             api.flush();
         }
     });
 
     window.addEventListener('message', function (event) {
-        if (viewOnly()) return;
-
         if (event.data && event.data.type === 'PT_FLUSH_OUTBOX') {
             api.flush();
         }

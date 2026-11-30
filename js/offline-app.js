@@ -22,7 +22,10 @@
             'owner/dashboard',
             'owner/products',
             'owner/orders',
-            'owner/messages'
+            'owner/messages',
+            'owner/reports',
+            'owner/chicken-records',
+            'owner/pig-records'
         ],
         customer: [
             'customer/home',
@@ -37,6 +40,9 @@
         'owner/products': ['Products / Inventory', 'Saved products and inventory. Changes require internet.'],
         'owner/orders': ['Orders', 'Recently saved orders. Live order changes require internet.'],
         'owner/messages': ['Messages', 'Recently saved conversations. Replies require internet.'],
+        'owner/reports': ['Reports', 'Saved report snapshot. Live report filters and updates require internet.'],
+        'owner/chicken-records': ['Chicken Records', 'Saved chicken batches and feed records. Changes require internet.'],
+        'owner/pig-records': ['Pig Records', 'Saved pig purchase records. Changes require internet.'],
         'customer/home': ['Home', 'Saved product catalog. Prices and stock are checked online when you order.'],
         'customer/product-details': ['Product Details', 'Saved product information. Ordering requires internet.'],
         'customer/messages': ['Messages', 'Your saved conversation with the owner. Replies require internet.'],
@@ -401,6 +407,178 @@
         renderThread(conversations[0].customer_id);
     }
 
+    function renderOwnerReports(main, snapshot) {
+        var report = snapshot && snapshot.data && snapshot.data.reports;
+        if (!report) {
+            main.appendChild(unavailable(
+                'No saved report is available offline yet. Connect online and sign in to refresh reports.'
+            ));
+            return;
+        }
+
+        main.appendChild(el(
+            'p',
+            'mb-6 text-sm text-gray-600',
+            'View only. This is a saved report snapshot for ' + (report.start_date || '') + ' to ' + (report.end_date || '') + '. Live filters and updates require internet.'
+        ));
+
+        var stats = card('mb-8');
+        stats.appendChild(el('h2', 'mb-4 text-lg font-semibold text-gray-900', 'Summary'));
+        var grid = el('div', 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4');
+        [
+            ['Total Sales', money(report.total_sales)],
+            ['Total Orders', String(report.total_orders || 0)],
+            ['Completed Orders', String(report.completed_orders || 0)],
+            ['Cancelled Orders', String(report.cancelled_orders || 0)],
+            ['Total Expenses', money(report.total_expenses)],
+            ['Net Profit', money(report.net_profit)],
+            ['Pig Cost', money(report.total_pig_cost)],
+            ['Feed Cost', money(report.total_feed_cost)]
+        ].forEach(function (entry) {
+            var item = el('div', 'rounded-lg border border-gray-200 bg-white p-4');
+            item.appendChild(el('p', 'text-xs font-semibold uppercase tracking-wide text-gray-500', entry[0]));
+            item.appendChild(el('p', 'mt-2 text-xl font-bold text-gray-900', entry[1]));
+            grid.appendChild(item);
+        });
+        stats.appendChild(grid);
+        main.appendChild(stats);
+
+        var salesRows = (report.sales_report || []).map(function (row) {
+            return [
+                dateText(row.sales_date),
+                String(row.total_orders || 0),
+                String(row.completed_orders || 0),
+                String(row.cancelled_orders || 0),
+                money(row.daily_sales)
+            ];
+        });
+        var salesCard = card('mb-8');
+        salesCard.appendChild(el('h2', 'mb-4 text-lg font-semibold text-gray-900', 'Daily Sales'));
+        if (salesRows.length === 0) {
+            salesCard.appendChild(unavailable('No saved sales data for this period.'));
+        } else {
+            salesCard.appendChild(table(['Date', 'Orders', 'Completed', 'Cancelled', 'Sales'], salesRows));
+        }
+        main.appendChild(salesCard);
+
+        var mortalityRows = (report.mortality_records || []).map(function (row) {
+            return [
+                row.batch_id || '—',
+                String(row.number_of_heads || 0),
+                String(row.losses_mortality || 0),
+                dateText(row.date_recorded)
+            ];
+        });
+        var mortalityCard = card('mb-8');
+        mortalityCard.appendChild(el('h2', 'mb-4 text-lg font-semibold text-gray-900', 'Chicken Mortality'));
+        if (mortalityRows.length === 0) {
+            mortalityCard.appendChild(unavailable('No saved mortality records for this period.'));
+        } else {
+            mortalityCard.appendChild(table(['Batch', 'Heads', 'Losses', 'Date'], mortalityRows));
+        }
+        main.appendChild(mortalityCard);
+
+        var inventoryRows = (report.inventory_summary || []).map(function (row) {
+            return [
+                row.category || '—',
+                String(row.product_count || 0),
+                String(row.total_stock || 0)
+            ];
+        });
+        var inventoryCard = card('');
+        inventoryCard.appendChild(el('h2', 'mb-4 text-lg font-semibold text-gray-900', 'Inventory Summary'));
+        if (inventoryRows.length === 0) {
+            inventoryCard.appendChild(unavailable('No saved inventory summary available.'));
+        } else {
+            inventoryCard.appendChild(table(['Category', 'Products', 'Total Stock'], inventoryRows));
+        }
+        main.appendChild(inventoryCard);
+    }
+
+    function renderOwnerChickenRecords(main, snapshot) {
+        var data = (snapshot && snapshot.data) || {};
+        var batches = data.chicken_batches || [];
+        var feedRecords = data.feed_records || [];
+
+        main.appendChild(el(
+            'p',
+            'mb-6 text-sm text-gray-600',
+            'View only. Chicken and feed records require internet to add or change.'
+        ));
+
+        var batchesCard = card('mb-8');
+        batchesCard.appendChild(el('h2', 'mb-4 text-lg font-semibold text-gray-900', 'Chicken Batches'));
+        if (batches.length === 0) {
+            batchesCard.appendChild(unavailable('No saved chicken batches are available offline yet.'));
+        } else {
+            batchesCard.appendChild(table(
+                ['Batch ID', 'Heads', 'Age (days)', 'Weight', 'Losses', 'Date'],
+                batches.map(function (row) {
+                    return [
+                        row.batch_id || '—',
+                        String(row.number_of_heads || 0),
+                        String(row.age_days || 0),
+                        String(row.total_weight || 0),
+                        String(row.losses_mortality || 0),
+                        dateText(row.date_recorded)
+                    ];
+                })
+            ));
+        }
+        main.appendChild(batchesCard);
+
+        var feedCard = card('');
+        feedCard.appendChild(el('h2', 'mb-4 text-lg font-semibold text-gray-900', 'Feed Consumption'));
+        if (feedRecords.length === 0) {
+            feedCard.appendChild(unavailable('No saved feed records are available offline yet.'));
+        } else {
+            feedCard.appendChild(table(
+                ['Batch', 'Feed Type', 'Sacks', 'Total Cost', 'Date'],
+                feedRecords.map(function (row) {
+                    return [
+                        row.batch_code || String(row.batch_id || '—'),
+                        row.feed_type || '—',
+                        String(row.quantity_sack || 0),
+                        money(row.total_cost),
+                        dateText(row.date_recorded)
+                    ];
+                })
+            ));
+        }
+        main.appendChild(feedCard);
+    }
+
+    function renderOwnerPigRecords(main, snapshot) {
+        var purchases = ((snapshot && snapshot.data) || {}).pig_purchases || [];
+
+        main.appendChild(el(
+            'p',
+            'mb-6 text-sm text-gray-600',
+            'View only. Pig purchase records require internet to add or change.'
+        ));
+
+        var cardEl = card('');
+        cardEl.appendChild(el('h2', 'mb-4 text-lg font-semibold text-gray-900', 'Pig Purchases'));
+        if (purchases.length === 0) {
+            cardEl.appendChild(unavailable('No saved pig purchase records are available offline yet.'));
+        } else {
+            cardEl.appendChild(table(
+                ['Date', 'Supplier', 'Contact', 'Pigs', 'Weight', 'Total Cost'],
+                purchases.map(function (row) {
+                    return [
+                        dateText(row.purchase_date),
+                        row.supplier_name || '—',
+                        row.contact_number || '—',
+                        String(row.number_of_pigs || 0),
+                        String(row.total_weight || 0),
+                        money(row.total_cost)
+                    ];
+                })
+            ));
+        }
+        main.appendChild(cardEl);
+    }
+
     function renderCustomerHome(main, catalog) {
         if (catalog.length === 0) {
             main.appendChild(unavailable(
@@ -560,6 +738,9 @@
         if (view === 'owner/products') return renderOwnerProducts(main, data.snapshot);
         if (view === 'owner/orders') return renderOwnerOrders(main, data.snapshot);
         if (view === 'owner/messages') return renderOwnerMessages(main, data.snapshot);
+        if (view === 'owner/reports') return renderOwnerReports(main, data.snapshot);
+        if (view === 'owner/chicken-records') return renderOwnerChickenRecords(main, data.snapshot);
+        if (view === 'owner/pig-records') return renderOwnerPigRecords(main, data.snapshot);
         if (view === 'customer/home') return renderCustomerHome(main, data.catalog);
         if (view === 'customer/product-details') return renderCustomerProductDetails(main, data.catalog);
         if (view === 'customer/messages') return renderCustomerMessages(main, data.snapshot);

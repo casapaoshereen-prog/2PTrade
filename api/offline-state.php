@@ -445,6 +445,204 @@ try {
             ];
         }
 
+        // Saved report snapshot for offline viewing. Uses the default monthly
+        // period so the owner can review recent performance without internet.
+        $reportStart = date('Y-m-01');
+        $reportEnd = date('Y-m-t');
+        $reportNextEnd = (new DateTime($reportEnd))->modify('+1 day')->format('Y-m-d');
+
+        $stmt = $pdo->prepare("
+            SELECT
+                COALESCE(SUM(CASE WHEN status = 'Completed' THEN total_amount ELSE 0 END), 0) AS total_sales,
+                COUNT(*) AS total_orders,
+                COUNT(CASE WHEN status = 'Completed' THEN 1 END) AS completed_orders,
+                COUNT(CASE WHEN status = 'Cancelled' THEN 1 END) AS cancelled_orders
+            FROM orders
+            WHERE created_at >= ? AND created_at < ?
+        ");
+        $stmt->execute([$reportStart, $reportNextEnd]);
+        $salesSummary = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        $stmt = $pdo->prepare("
+            SELECT
+                DATE(created_at) AS sales_date,
+                COUNT(*) AS total_orders,
+                COUNT(CASE WHEN status = 'Completed' THEN 1 END) AS completed_orders,
+                COUNT(CASE WHEN status = 'Cancelled' THEN 1 END) AS cancelled_orders,
+                COALESCE(SUM(CASE WHEN status = 'Completed' THEN total_amount ELSE 0 END), 0) AS daily_sales
+            FROM orders
+            WHERE created_at >= ? AND created_at < ?
+            GROUP BY DATE(created_at)
+            ORDER BY sales_date DESC
+            LIMIT 31
+        ");
+        $stmt->execute([$reportStart, $reportNextEnd]);
+        $salesReport = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $salesReport[] = [
+                'sales_date' => (string) ($row['sales_date'] ?? ''),
+                'total_orders' => (int) ($row['total_orders'] ?? 0),
+                'completed_orders' => (int) ($row['completed_orders'] ?? 0),
+                'cancelled_orders' => (int) ($row['cancelled_orders'] ?? 0),
+                'daily_sales' => (float) ($row['daily_sales'] ?? 0),
+            ];
+        }
+
+        $stmt = $pdo->prepare("
+            SELECT
+                COALESCE(SUM(losses_mortality), 0) AS total_mortality,
+                COUNT(*) AS total_batches
+            FROM chicken_batches
+            WHERE date_recorded >= ? AND date_recorded < ?
+        ");
+        $stmt->execute([$reportStart, $reportNextEnd]);
+        $chickenSummary = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        $stmt = $pdo->prepare("
+            SELECT batch_id, number_of_heads, losses_mortality, date_recorded
+            FROM chicken_batches
+            WHERE date_recorded >= ? AND date_recorded < ?
+            ORDER BY date_recorded DESC, id DESC
+            LIMIT 50
+        ");
+        $stmt->execute([$reportStart, $reportNextEnd]);
+        $mortalityRecords = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $mortalityRecords[] = [
+                'batch_id' => (string) ($row['batch_id'] ?? ''),
+                'number_of_heads' => (int) ($row['number_of_heads'] ?? 0),
+                'losses_mortality' => (int) ($row['losses_mortality'] ?? 0),
+                'date_recorded' => (string) ($row['date_recorded'] ?? ''),
+            ];
+        }
+
+        $stmt = $pdo->prepare("
+            SELECT
+                COALESCE(SUM(total_cost), 0) AS total_pig_cost,
+                COALESCE(SUM(number_of_pigs), 0) AS total_pigs
+            FROM pig_purchases
+            WHERE purchase_date >= ? AND purchase_date < ?
+        ");
+        $stmt->execute([$reportStart, $reportNextEnd]);
+        $pigSummary = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        $stmt = $pdo->prepare("
+            SELECT
+                COALESCE(SUM(total_cost), 0) AS total_feed_cost,
+                COALESCE(SUM(quantity_sack), 0) AS total_feed_sacks
+            FROM feed_consumption
+            WHERE date_recorded >= ? AND date_recorded < ?
+        ");
+        $stmt->execute([$reportStart, $reportNextEnd]);
+        $feedSummary = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        $stmt = $pdo->query("
+            SELECT category, COUNT(*) AS product_count, COALESCE(SUM(stock), 0) AS total_stock
+            FROM products
+            GROUP BY category
+            ORDER BY category
+        ");
+        $inventorySummary = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $inventorySummary[] = [
+                'category' => (string) ($row['category'] ?? ''),
+                'product_count' => (int) ($row['product_count'] ?? 0),
+                'total_stock' => (float) ($row['total_stock'] ?? 0),
+            ];
+        }
+
+        $reportTotalSales = (float) ($salesSummary['total_sales'] ?? 0);
+        $reportPigCost = (float) ($pigSummary['total_pig_cost'] ?? 0);
+        $reportFeedCost = (float) ($feedSummary['total_feed_cost'] ?? 0);
+        $response['reports'] = [
+            'period' => 'monthly',
+            'start_date' => $reportStart,
+            'end_date' => $reportEnd,
+            'total_sales' => $reportTotalSales,
+            'total_orders' => (int) ($salesSummary['total_orders'] ?? 0),
+            'completed_orders' => (int) ($salesSummary['completed_orders'] ?? 0),
+            'cancelled_orders' => (int) ($salesSummary['cancelled_orders'] ?? 0),
+            'total_mortality' => (int) ($chickenSummary['total_mortality'] ?? 0),
+            'total_chicken_batches' => (int) ($chickenSummary['total_batches'] ?? 0),
+            'total_pig_cost' => $reportPigCost,
+            'total_pigs' => (int) ($pigSummary['total_pigs'] ?? 0),
+            'total_feed_cost' => $reportFeedCost,
+            'total_feed_sacks' => (float) ($feedSummary['total_feed_sacks'] ?? 0),
+            'total_expenses' => $reportPigCost + $reportFeedCost,
+            'net_profit' => $reportTotalSales - ($reportPigCost + $reportFeedCost),
+            'sales_report' => $salesReport,
+            'mortality_records' => $mortalityRecords,
+            'inventory_summary' => $inventorySummary,
+        ];
+
+        $stmt = $pdo->query("
+            SELECT id, batch_id, number_of_heads, age_days, total_weight, losses_mortality, date_recorded
+            FROM chicken_batches
+            ORDER BY date_recorded DESC, id DESC
+            LIMIT 100
+        ");
+        $chickenBatches = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $chickenBatches[] = [
+                'id' => (int) ($row['id'] ?? 0),
+                'batch_id' => (string) ($row['batch_id'] ?? ''),
+                'number_of_heads' => (int) ($row['number_of_heads'] ?? 0),
+                'age_days' => (int) ($row['age_days'] ?? 0),
+                'total_weight' => (float) ($row['total_weight'] ?? 0),
+                'losses_mortality' => (int) ($row['losses_mortality'] ?? 0),
+                'date_recorded' => (string) ($row['date_recorded'] ?? ''),
+            ];
+        }
+        $response['chicken_batches'] = $chickenBatches;
+
+        $stmt = $pdo->query("
+            SELECT
+                fc.id,
+                fc.batch_id,
+                cb.batch_id AS batch_code,
+                fc.feed_type,
+                fc.quantity_sack,
+                fc.total_cost,
+                fc.date_recorded
+            FROM feed_consumption fc
+            LEFT JOIN chicken_batches cb ON fc.batch_id = cb.id
+            ORDER BY fc.date_recorded DESC, fc.id DESC
+            LIMIT 100
+        ");
+        $feedRecords = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $feedRecords[] = [
+                'id' => (int) ($row['id'] ?? 0),
+                'batch_id' => (int) ($row['batch_id'] ?? 0),
+                'batch_code' => (string) ($row['batch_code'] ?? ''),
+                'feed_type' => (string) ($row['feed_type'] ?? ''),
+                'quantity_sack' => (float) ($row['quantity_sack'] ?? 0),
+                'total_cost' => (float) ($row['total_cost'] ?? 0),
+                'date_recorded' => (string) ($row['date_recorded'] ?? ''),
+            ];
+        }
+        $response['feed_records'] = $feedRecords;
+
+        $stmt = $pdo->query("
+            SELECT id, supplier_name, contact_number, number_of_pigs, total_weight, total_cost, purchase_date
+            FROM pig_purchases
+            ORDER BY purchase_date DESC, id DESC
+            LIMIT 100
+        ");
+        $pigPurchases = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $pigPurchases[] = [
+                'id' => (int) ($row['id'] ?? 0),
+                'supplier_name' => (string) ($row['supplier_name'] ?? ''),
+                'contact_number' => (string) ($row['contact_number'] ?? ''),
+                'number_of_pigs' => (int) ($row['number_of_pigs'] ?? 0),
+                'total_weight' => (float) ($row['total_weight'] ?? 0),
+                'total_cost' => (float) ($row['total_cost'] ?? 0),
+                'purchase_date' => (string) ($row['purchase_date'] ?? ''),
+            ];
+        }
+        $response['pig_purchases'] = $pigPurchases;
+
         $response['conversations'] = $conversations;
         $response['threads'] = $threads;
 

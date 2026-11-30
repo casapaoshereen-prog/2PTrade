@@ -2,19 +2,28 @@
 // asset URLs from that scope. This works at a domain root (Render), in a
 // subfolder (Laragon /2ptrade1/), and behind a tunnel.
 const APP_BASE = new URL(self.registration.scope || self.location.href).pathname;
-const CACHE_NAME = '2ptrade-pwa-v28';
+const CACHE_NAME = '2ptrade-pwa-v29';
 const APP_PREFIX = '2ptrade-';
 
 const LOGIN_URL = APP_BASE + 'login.php';
 const ROOT_URL = APP_BASE;
 const INDEX_URL = APP_BASE + 'index.php';
 
-// The two landing pages open the saved offline view when the network is down.
-// This never replays authenticated HTML; the shell still requires local
-// enrollment and only shows role-specific saved data.
+// Protected pages that have saved offline views. When the network is down,
+// redirect to the read-only shell instead of replaying authenticated HTML.
+// The shell still requires local enrollment and shows only saved data.
 const OFFLINE_VIEWS = {
     [APP_BASE + 'customer/home.php']: 'customer/home',
-    [APP_BASE + 'owner/dashboard.php']: 'owner/dashboard'
+    [APP_BASE + 'customer/product-details.php']: 'customer/product-details',
+    [APP_BASE + 'customer/message.php']: 'customer/messages',
+    [APP_BASE + 'customer/messages.php']: 'customer/messages',
+    [APP_BASE + 'owner/dashboard.php']: 'owner/dashboard',
+    [APP_BASE + 'owner/products.php']: 'owner/products',
+    [APP_BASE + 'owner/orders.php']: 'owner/orders',
+    [APP_BASE + 'owner/messages.php']: 'owner/messages',
+    [APP_BASE + 'owner/reports.php']: 'owner/reports',
+    [APP_BASE + 'owner/chicken-records.php']: 'owner/chicken-records',
+    [APP_BASE + 'owner/pig-records.php']: 'owner/pig-records'
 };
 
 // Only public assets are pre-cached. Authenticated PHP pages are never served
@@ -225,14 +234,20 @@ async function offlineFallback(cache, request) {
         if (appShell) return appShell;
     }
 
-    // Landing pages still open offline, but only through the read-only saved
-    // view. No PHP session, CSRF token, or authenticated HTML is replayed.
+    // Pages with saved offline views open in the read-only shell instead of
+    // replaying authenticated HTML. Preserve product id so details can render.
     if (Object.prototype.hasOwnProperty.call(OFFLINE_VIEWS, pathname)) {
-        const view = encodeURIComponent(OFFLINE_VIEWS[pathname]);
-        return Response.redirect(
-            new URL(APP_BASE + 'offline/app.html?view=' + view, self.location.origin).href,
-            302
-        );
+        const view = OFFLINE_VIEWS[pathname];
+        const destination = new URL(APP_BASE + 'offline/app.html', self.location.origin);
+        destination.searchParams.set('view', view);
+
+        const source = new URL(request.url);
+        const productId = source.searchParams.get('id');
+        if (productId && /^[0-9]+$/.test(productId)) {
+            destination.searchParams.set('id', productId);
+        }
+
+        return Response.redirect(destination.href, 302);
     }
 
     // Never replay cached authenticated HTML or a cached login form with a
