@@ -118,11 +118,12 @@
         clearActive: function () {
             return postToWorker('PT_CLEAR_ACTIVE_ACCOUNT', null, true);
         },
-        verifyPrivateAccess: function (accountId, role, sessionToken) {
+        verifyPrivateAccess: function (accountId, role, sessionToken, unlockToken) {
             return postToWorker('PT_VERIFY_PRIVATE_ACCESS', {
                 accountId: String(accountId || ''),
                 role: String(role || ''),
-                sessionToken: String(sessionToken || '')
+                sessionToken: String(sessionToken || ''),
+                unlockToken: String(unlockToken || '')
             }, true);
         },
         removeAccount: function (accountId) {

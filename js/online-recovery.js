@@ -170,7 +170,15 @@
                 sessionStorage.removeItem('pt_pwa_session_token');
                 sessionStorage.removeItem('pt_pwa_session_account');
                 sessionStorage.removeItem('pt_pwa_session_role');
+                sessionStorage.removeItem('pt_pwa_unlock_token');
+                sessionStorage.removeItem('pt_pwa_unlock_account');
+                sessionStorage.removeItem('pt_pwa_unlock_role');
             }
+        } catch (e) {}
+        try {
+            sessionStorage.removeItem('pt_pwa_unlock_token');
+            sessionStorage.removeItem('pt_pwa_unlock_account');
+            sessionStorage.removeItem('pt_pwa_unlock_role');
         } catch (e) {}
         if (window.PTPrivatePages && typeof window.PTPrivatePages.clearActive === 'function') {
             window.PTPrivatePages.clearActive().catch(function () { return false; });

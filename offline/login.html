@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Offline | 2PTrade</title>
+    <title>Offline Login | 2PTrade</title>
 
     <script>
         (function () {
@@ -39,25 +39,170 @@
             box-shadow: 0 20px 50px rgba(0, 70, 45, 0.18);
         }
         .login-button { background: linear-gradient(90deg, #00a98a, #007c68); }
+        .form-input { background: rgba(255, 255, 255, 0.82); border: 1px solid #d1e5dc; }
+        .form-input:focus { border-color: #008f65; box-shadow: 0 0 0 3px rgba(0,143,101,.13); outline: none; }
     </style>
 </head>
 <body class="min-h-screen flex items-center justify-center p-5">
-    <main class="glass-card w-full max-w-lg rounded-[28px] px-7 py-9 sm:px-11 sm:py-10 text-center">
-        <img src="uploads/logo-2ptrade.jpg" alt="2PTrade Logo" class="mx-auto h-28 w-28 rounded-2xl object-contain shadow-md">
-        <h1 class="mt-5 text-3xl font-extrabold text-slate-900">2PTrade</h1>
-        <p class="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
+    <main class="glass-card w-full max-w-lg rounded-[28px] px-7 py-9 sm:px-11 sm:py-10">
+        <div class="mb-7 text-center">
+            <img src="uploads/logo-2ptrade.jpg" alt="2PTrade Logo" class="mx-auto h-28 w-28 rounded-2xl object-contain shadow-md">
+            <h1 class="mt-4 text-3xl font-extrabold text-slate-900">2PTrade</h1>
+            <p class="mt-2 text-slate-700">Offline login</p>
+            <p class="mt-2 text-sm text-amber-900">Use your existing account username and password. Offline access is local verification only.</p>
+        </div>
+
+        <p id="offlineLoginStatus" class="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
             Kailangan ng internet para ma-save ang changes. Please reconnect and try again.
         </p>
-        <p class="mt-4 text-sm text-slate-700">
-            Offline viewing is available only for previously opened pages during your current active session.
+
+        <form id="offlineLoginForm" class="space-y-4" novalidate>
+            <div>
+                <label for="offlineUsername" class="mb-2 block text-sm font-semibold text-slate-800">Username</label>
+                <input type="text" id="offlineUsername" autocomplete="username" maxlength="50" required class="form-input w-full rounded-xl px-5 py-4 text-base" placeholder="Enter your username">
+            </div>
+            <div>
+                <label for="offlinePassword" class="mb-2 block text-sm font-semibold text-slate-800">Password</label>
+                <input type="password" id="offlinePassword" autocomplete="current-password" required class="form-input w-full rounded-xl px-5 py-4 text-base" placeholder="Enter your password">
+            </div>
+            <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+                <input id="offlineShowPassword" type="checkbox" class="h-4 w-4 accent-green-700">
+                Show password
+            </label>
+            <button type="submit" id="offlineLoginButton" class="login-button w-full rounded-full border-2 border-white py-3.5 text-lg font-bold text-white shadow-lg transition disabled:cursor-not-allowed disabled:opacity-70">
+                Log In Offline
+            </button>
+        </form>
+
+        <p class="mt-6 text-center text-sm text-slate-800">
+            <a href="login.php" class="font-bold text-teal-800 hover:underline">Go to online login</a>
         </p>
-        <a href="login.php" class="login-button mt-6 inline-block w-full rounded-full border-2 border-white py-3.5 text-lg font-bold text-white shadow-lg">
-            Go to Login
-        </a>
     </main>
 
     <script src="js/pwa-register.js" defer></script>
     <script src="js/connectivity.js" defer></script>
+    <script src="js/offline-state.js" defer></script>
+    <script src="js/offline-identity.js" defer></script>
+    <script src="js/offline-queue.js" defer></script>
+    <script src="js/offline-ui.js" defer></script>
     <script src="js/online-recovery.js" defer></script>
+    <script>
+        (function () {
+            var form = document.getElementById('offlineLoginForm');
+            var button = document.getElementById('offlineLoginButton');
+            var status = document.getElementById('offlineLoginStatus');
+            var showPassword = document.getElementById('offlineShowPassword');
+            var password = document.getElementById('offlinePassword');
+
+            function setStatus(text, isError) {
+                status.textContent = text;
+                status.className = 'mb-4 rounded-lg border px-4 py-3 text-sm ' + (isError ? 'border-red-300 bg-red-50 text-red-800' : 'border-amber-300 bg-amber-50 text-amber-900');
+            }
+
+            function appUrl(path) {
+                var base = window.PT_APP_BASE || new URL('./', document.baseURI).href;
+                return new URL(path, base).href;
+            }
+
+            function waitForOfflineIdentity(timeoutMs) {
+                if (window.PTOfflineIdentity) return Promise.resolve(window.PTOfflineIdentity);
+                return new Promise(function (resolve) {
+                    var started = Date.now();
+                    var timer = setInterval(function () {
+                        if (window.PTOfflineIdentity) { clearInterval(timer); resolve(window.PTOfflineIdentity); return; }
+                        if (Date.now() - started >= timeoutMs) { clearInterval(timer); resolve(null); }
+                    }, 50);
+                });
+            }
+
+            function randomToken() {
+                try {
+                    if (window.crypto && window.crypto.getRandomValues) {
+                        var bytes = new Uint8Array(16);
+                        window.crypto.getRandomValues(bytes);
+                        var out = '';
+                        for (var i = 0; i < bytes.length; i += 1) out += ('0' + bytes[i].toString(16)).slice(-2);
+                        return out;
+                    }
+                } catch (e) {}
+                return String(Date.now()) + '-' + Math.random().toString(16).slice(2);
+            }
+
+            showPassword.addEventListener('change', function () {
+                password.type = this.checked ? 'text' : 'password';
+            });
+
+            form.addEventListener('submit', function (event) {
+                event.preventDefault();
+                var username = document.getElementById('offlineUsername').value || '';
+                var passwordValue = password.value || '';
+                if (!username || !passwordValue) {
+                    setStatus('Enter your username and password.', true);
+                    return;
+                }
+
+                button.disabled = true;
+                button.textContent = 'Signing in...';
+                setStatus('Verifying offline access on this device…', false);
+
+                waitForOfflineIdentity(2500).then(function (identityApi) {
+                    if (!identityApi || typeof identityApi.unlock !== 'function') {
+                        throw new Error('Offline login is not available on this device. Connect to the internet and sign in online once.');
+                    }
+                    return identityApi.unlock(username, passwordValue);
+                }).then(function (identity) {
+                    window.PT_OFFLINE_ACCOUNT_ID = identity.accountId;
+                    window.PT_OFFLINE_ACCOUNT_ID_PREVIOUS = identity.previousAccountId || '';
+                    window.PT_USER_ROLE = identity.role;
+
+                    var unlockExpiresAt = Number(identity.expiresAt) || 0;
+                    if (!(unlockExpiresAt > Date.now())) {
+                        throw new Error('Offline access expired. Reconnect and sign in online again.');
+                    }
+
+                    var homePath = identity.role === 'owner' ? 'owner/dashboard.php' : 'customer/home.php';
+                    var bridge = window.PTPrivatePages;
+                    var unlockToken = randomToken();
+                    try {
+                        sessionStorage.setItem('pt_pwa_unlock_token', unlockToken);
+                        sessionStorage.setItem('pt_pwa_unlock_account', identity.accountId || '');
+                        sessionStorage.setItem('pt_pwa_unlock_role', identity.role || '');
+                        sessionStorage.removeItem('pt_pwa_session_token');
+                        sessionStorage.removeItem('pt_pwa_session_account');
+                        sessionStorage.removeItem('pt_pwa_session_role');
+                    } catch (e) {}
+
+                    var active = bridge && bridge.setActive
+                        ? bridge.setActive(identity.accountId, identity.previousAccountId || '', identity.role, {
+                            mode: 'unlock',
+                            unlockExpiresAt: unlockExpiresAt,
+                            unlockToken: unlockToken
+                          }).catch(function () { return { ok: false }; })
+                        : Promise.resolve({ ok: false });
+                    var cached = bridge && bridge.hasPage
+                        ? bridge.hasPage(identity.accountId, homePath)
+                        : Promise.resolve(false);
+
+                    return Promise.all([active, cached]).then(function (results) {
+                        var ack = results[0];
+                        var ackValid = ack && ack.ok === true && ack.accountId === identity.accountId && ack.role === identity.role && ack.authMode === 'unlock' && Number(ack.unlockExpiresAt) > Date.now();
+                        if (!ackValid) {
+                            throw new Error('Offline access could not be confirmed. Please try again.');
+                        }
+                        if (results[1]) {
+                            location.replace(appUrl(homePath));
+                            return;
+                        }
+                        throw new Error('No saved offline page found for this account. Connect to the internet and open your dashboard once.');
+                    });
+                }).catch(function (error) {
+                    button.disabled = false;
+                    button.textContent = 'Log In Offline';
+                    password.value = '';
+                    setStatus((error && error.message) || 'Unable to sign in offline. Please try again.', true);
+                });
+            });
+        }());
+    </script>
 </body>
 </html>

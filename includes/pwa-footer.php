@@ -37,6 +37,7 @@
 <script src="<?= e(app_url('js/pwa-register.js')) ?>" defer></script>
 <script src="<?= e(app_url('js/connectivity.js')) ?>" defer></script>
 <script src="<?= e(app_url('js/offline-state.js')) ?>" defer></script>
+<script src="<?= e(app_url('js/offline-identity.js')) ?>" defer></script>
 <script src="<?= e(app_url('js/offline-queue.js')) ?>" defer></script>
 <script src="<?= e(app_url('js/sync-refresh.js')) ?>" defer></script>
 <script src="<?= e(app_url('js/offline-cart.js')) ?>" defer></script>
@@ -71,6 +72,9 @@
                 sessionStorage.removeItem(SESSION_TOKEN_KEY);
                 sessionStorage.removeItem(SESSION_ACCOUNT_KEY);
                 sessionStorage.removeItem(SESSION_ROLE_KEY);
+                sessionStorage.removeItem('pt_pwa_unlock_token');
+                sessionStorage.removeItem('pt_pwa_unlock_account');
+                sessionStorage.removeItem('pt_pwa_unlock_role');
             } catch (e) {}
         }
 
@@ -120,6 +124,11 @@
 
             if (typeof window.PTPrivatePages.setActive === 'function') {
                 var sessionToken = ensureSessionToken(accountId, role);
+                try {
+                    sessionStorage.removeItem('pt_pwa_unlock_token');
+                    sessionStorage.removeItem('pt_pwa_unlock_account');
+                    sessionStorage.removeItem('pt_pwa_unlock_role');
+                } catch (e) {}
                 // Active PWA session only: sessionStorage token is a possession
                 // proof checked by the SW gate, not a server authentication token.
                 window.PTPrivatePages.setActive(

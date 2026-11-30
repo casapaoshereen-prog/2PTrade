@@ -47,6 +47,7 @@ const CORE_ASSETS = [
     APP_BASE + 'js/offline-ui.js',
     APP_BASE + 'js/push.js',
     APP_BASE + 'js/offline-prefetch.js',
+    APP_BASE + 'js/offline-identity.js',
     APP_BASE + 'js/offline-guard.js',
     APP_BASE + 'js/online-recovery.js',
     APP_BASE + 'offline/login.html',
@@ -71,6 +72,7 @@ const STATIC_ASSETS = [
     APP_BASE + 'js/offline-ui.js',
     APP_BASE + 'js/push.js',
     APP_BASE + 'js/offline-prefetch.js',
+    APP_BASE + 'js/offline-identity.js',
     APP_BASE + 'js/offline-guard.js',
     APP_BASE + 'js/online-recovery.js',
     APP_BASE + 'offline/login.html',
@@ -266,27 +268,48 @@ async function writeActiveAccount(accountId, previousAccountId, role, authInfo) 
     }
 
     const info = authInfo || {};
-    const authMode = info.mode === 'session' ? 'session' : '';
-    const sessionToken = authMode === 'session' ? String(info.sessionToken || '') : '';
-    if (authMode !== 'session' || !sessionToken) {
-        return null;
+    const authMode = info.mode === 'unlock' ? 'unlock' : (info.mode === 'session' ? 'session' : '');
+    if (authMode === 'session') {
+        const sessionToken = String(info.sessionToken || '');
+        if (!sessionToken) return null;
+        const record = {
+            accountId: normalizedAccountId,
+            previousAccountId: String(previousAccountId || ''),
+            role: normalizedRole,
+            authMode: 'session',
+            sessionToken: sessionToken,
+            savedAt: Date.now()
+        };
+        const cache = await caches.open(PRIVATE_CACHE);
+        await cache.put(new Request(ACTIVE_URL, { cache: 'no-store' }), new Response(
+            JSON.stringify(record),
+            { headers: { 'Content-Type': 'application/json; charset=utf-8' } }
+        ));
+        return record;
     }
 
-    const record = {
-        accountId: normalizedAccountId,
-        previousAccountId: String(previousAccountId || ''),
-        role: normalizedRole,
-        authMode: 'session',
-        sessionToken: sessionToken,
-        savedAt: Date.now()
-    };
+    if (authMode === 'unlock') {
+        const unlockExpiresAt = Number(info.unlockExpiresAt) || 0;
+        const unlockToken = String(info.unlockToken || '');
+        if (!(unlockExpiresAt > Date.now()) || !unlockToken) return null;
+        const record = {
+            accountId: normalizedAccountId,
+            previousAccountId: String(previousAccountId || ''),
+            role: normalizedRole,
+            authMode: 'unlock',
+            unlockExpiresAt: unlockExpiresAt,
+            unlockToken: unlockToken,
+            savedAt: Date.now()
+        };
+        const cache = await caches.open(PRIVATE_CACHE);
+        await cache.put(new Request(ACTIVE_URL, { cache: 'no-store' }), new Response(
+            JSON.stringify(record),
+            { headers: { 'Content-Type': 'application/json; charset=utf-8' } }
+        ));
+        return record;
+    }
 
-    const cache = await caches.open(PRIVATE_CACHE);
-    await cache.put(new Request(ACTIVE_URL, { cache: 'no-store' }), new Response(
-        JSON.stringify(record),
-        { headers: { 'Content-Type': 'application/json; charset=utf-8' } }
-    ));
-    return record;
+    return null;
 }
 
 async function clearActiveAccount() {
@@ -305,8 +328,20 @@ function validSessionGrant(active) {
     );
 }
 
+function validUnlockGrant(active) {
+    return !!(
+        active &&
+        active.authMode === 'unlock' &&
+        active.accountId &&
+        (active.role === 'owner' || active.role === 'customer') &&
+        Number(active.unlockExpiresAt) > Date.now() &&
+        typeof active.unlockToken === 'string' &&
+        active.unlockToken !== ''
+    );
+}
+
 function hasActiveSessionRecord(active) {
-    return validSessionGrant(active);
+    return validSessionGrant(active) || validUnlockGrant(active);
 }
 
 async function prunePrivatePages(cache, accountId) {
@@ -371,7 +406,7 @@ function injectPrivateGate(html, accountId, role) {
         'window.PT_PRIVATE_PAGE_ACCOUNT=' + JSON.stringify(String(accountId || '')) + ';' +
         'window.PT_PRIVATE_PAGE_ROLE=' + JSON.stringify(String(role || '')) + ';' +
         'document.documentElement.classList.add("pt-offline-pending");' +
-        'function ptClearSession(){try{sessionStorage.removeItem("pt_pwa_session_token");sessionStorage.removeItem("pt_pwa_session_account");sessionStorage.removeItem("pt_pwa_session_role");}catch(e){}' +
+        'function ptClearSession(){try{sessionStorage.removeItem("pt_pwa_session_token");sessionStorage.removeItem("pt_pwa_session_account");sessionStorage.removeItem("pt_pwa_session_role");sessionStorage.removeItem("pt_pwa_unlock_token");sessionStorage.removeItem("pt_pwa_unlock_account");sessionStorage.removeItem("pt_pwa_unlock_role");}catch(e){}' +
         'try{if(window.PTPrivatePages&&window.PTPrivatePages.clearActive){window.PTPrivatePages.clearActive();}}catch(e){}}' +
         'function ptDenyPrivate(){ptClearSession();try{window.location.replace(new URL("offline/login.html",window.PT_APP_BASE||document.baseURI).href);}catch(e){}}' +
         'function ptAuthorizePrivate(){' +
@@ -381,8 +416,8 @@ function injectPrivateGate(html, accountId, role) {
         'if(window.__ptPrivateAuthTries<100){setTimeout(ptAuthorizePrivate,50);}else{ptDenyPrivate();}' +
         'return;' +
         '}' +
-        'var sessionToken="";try{sessionToken=sessionStorage.getItem("pt_pwa_session_token")||"";}catch(e){}' +
-        'bridge.verifyPrivateAccess(window.PT_PRIVATE_PAGE_ACCOUNT,window.PT_PRIVATE_PAGE_ROLE,sessionToken).then(function(result){' +
+        'var sessionToken="";var unlockToken="";try{sessionToken=sessionStorage.getItem("pt_pwa_session_token")||"";unlockToken=sessionStorage.getItem("pt_pwa_unlock_token")||"";}catch(e){}' +
+        'bridge.verifyPrivateAccess(window.PT_PRIVATE_PAGE_ACCOUNT,window.PT_PRIVATE_PAGE_ROLE,sessionToken,unlockToken).then(function(result){' +
         'if(result&&result.ok===true&&result.accountId===window.PT_PRIVATE_PAGE_ACCOUNT&&result.role===window.PT_PRIVATE_PAGE_ROLE){' +
         'window.PT_PRIVATE_OFFLINE_AUTHORIZED=true;' +
         'document.documentElement.classList.remove("pt-offline-pending");' +
@@ -468,7 +503,8 @@ self.addEventListener('message', (event) => {
                 ok: true,
                 accountId: record.accountId,
                 role: record.role,
-                authMode: record.authMode
+                authMode: record.authMode,
+                unlockExpiresAt: record.unlockExpiresAt || 0
             } : { ok: false }),
             () => replyToMessage(event, { ok: false })
         ));
@@ -481,15 +517,27 @@ self.addEventListener('message', (event) => {
             const accountId = String(data.accountId || '');
             const role = String(data.role || '');
             const sessionToken = String(data.sessionToken || '');
-            const ok = !!(
+            const unlockToken = String(data.unlockToken || '');
+            let ok = false;
+            if (
                 validSessionGrant(active) &&
                 active.accountId === accountId &&
                 active.role === role &&
                 sessionToken &&
                 active.sessionToken === sessionToken
-            );
+            ) {
+                ok = true;
+            } else if (
+                validUnlockGrant(active) &&
+                active.accountId === accountId &&
+                active.role === role &&
+                unlockToken &&
+                active.unlockToken === unlockToken
+            ) {
+                ok = true;
+            }
             // Fail closed for this request only. Do not clear the shared active
-            // session record on mismatch: sessionStorage tokens are per-tab, and a
+            // session record on mismatch: tokens are per-tab/possession proofs and a
             // stale/missing token in another tab must not invalidate a valid tab.
             replyToMessage(event, { ok: ok, accountId: accountId, role: role });
         })());

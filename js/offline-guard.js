@@ -120,27 +120,27 @@
         try {
             if (window.PTPwaSession && typeof window.PTPwaSession.clear === 'function') {
                 window.PTPwaSession.clear();
-                return;
             }
         } catch (e) {}
         try {
             sessionStorage.removeItem('pt_pwa_session_token');
             sessionStorage.removeItem('pt_pwa_session_account');
             sessionStorage.removeItem('pt_pwa_session_role');
+            sessionStorage.removeItem('pt_pwa_unlock_token');
+            sessionStorage.removeItem('pt_pwa_unlock_account');
+            sessionStorage.removeItem('pt_pwa_unlock_role');
         } catch (e) {}
     }
 
     function lockLocalAccess() {
         var tasks = [];
-        var accountId = window.PT_OFFLINE_ACCOUNT_ID || '';
 
         clearPwaSessionToken();
 
+        // Lock access immediately, but keep cached private pages and the local
+        // credential verifier so the user can offline re-login on this device.
         if (window.PTPrivatePages && typeof window.PTPrivatePages.clearActive === 'function') {
             tasks.push(window.PTPrivatePages.clearActive().catch(function () { return { ok: false }; }));
-        }
-        if (window.PTPrivatePages && accountId && typeof window.PTPrivatePages.removeAccount === 'function') {
-            tasks.push(window.PTPrivatePages.removeAccount(accountId).catch(function () { return { ok: false }; }));
         }
         if (window.PTOfflineIdentity && typeof window.PTOfflineIdentity.lock === 'function') {
             tasks.push(window.PTOfflineIdentity.lock().catch(function () { return { ok: false }; }));
