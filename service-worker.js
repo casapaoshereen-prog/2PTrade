@@ -2,7 +2,7 @@
 // asset URLs from that scope. This works at a domain root (Render), in a
 // subfolder (Laragon /2ptrade1/), and behind a tunnel.
 const APP_BASE = new URL(self.registration.scope || self.location.href).pathname;
-const CACHE_NAME = '2ptrade-pwa-v37';
+const CACHE_NAME = '2ptrade-pwa-v38';
 const APP_PREFIX = '2ptrade-';
 
 // Private pages live in their own cache so normal cache-version cleanup never

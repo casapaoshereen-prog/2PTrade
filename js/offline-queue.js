@@ -227,6 +227,10 @@
 
     var api = {
         enqueue: function (record) {
+            // Messages must never be queued for offline send/sync.
+            if ((record && record.kind) === 'message') {
+                return Promise.reject(new Error('Kailangan ng internet para ma-save ang changes. Please reconnect and try again.'));
+            }
             if (mutationsBlocked()) {
                 return Promise.reject(new Error('Offline viewing is read-only. Reconnect to make changes.'));
             }
