@@ -671,13 +671,9 @@
     };
 
     function installEnrollmentUI() {
-        if (window.PT_OFFLINE_IDENTITY_UI === true) {
-            return;
-        }
-        if (!document.body || !window.PT_OFFLINE_ACCOUNT_ID || !window.PT_USER_ROLE) {
-            return;
-        }
-        window.PT_OFFLINE_IDENTITY_UI = true;
+        // Enrollment UI disabled by product requirement: keep offline auth/enrollment
+        // logic intact, but do not render the floating offline-access box.
+        return;
 
         function element(tag, style, text) {
             var node = document.createElement(tag);

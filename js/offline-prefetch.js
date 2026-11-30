@@ -8,7 +8,7 @@
     'use strict';
 
     // Bump this with the service-worker cache name to force a fresh warm-up.
-    var STAMP_KEY = 'pt_offline_prefetch_v31';
+    var STAMP_KEY = 'pt_offline_prefetch_v32';
     var MAX_AGE = 6 * 60 * 60 * 1000;
     var running = false;
 
