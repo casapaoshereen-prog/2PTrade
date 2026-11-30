@@ -4,6 +4,11 @@ require_role(['customer']);
 verify_csrf_request();
 
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../src/offline-keys.php';
+
+// Unique per page load. Combined with the submit lock, this guarantees a
+// single stored message even if two POSTs reach the server.
+$messageKey = bin2hex(random_bytes(16));
 
 $message = "";
 $messageType = "";
@@ -18,8 +23,11 @@ try {
         $textLength = function_exists("mb_strlen")
             ? mb_strlen($text, "UTF-8")
             : strlen($text);
+        $key = is_string($_POST["message_key"] ?? null) && preg_match('/^[a-f0-9]{32}$/', $_POST["message_key"])
+            ? $_POST["message_key"]
+            : "";
 
-        if ($text === "" || $textLength > 5000) {
+        if ($text === "" || $textLength > 5000 || $key === "") {
             $message = "Please enter a message of 1 to 5000 characters.";
             $messageType = "error";
         } else {
@@ -36,24 +44,54 @@ try {
                 $message = "No Owner account is available.";
                 $messageType = "error";
             } else {
-                $stmt = $pdo->prepare("
-                    INSERT INTO messages
-                    (customer_id, owner_id, message)
-                    VALUES (?, ?, ?)
+                // DDL can implicitly commit, so ensure the table before the
+                // transaction starts.
+                ensure_offline_keys_table($pdo);
+                $pdo->beginTransaction();
+
+                // Claiming the unique key first makes concurrent duplicate
+                // POSTs safe: only the request that claims it inserts.
+                $claim = $pdo->prepare("
+                    INSERT IGNORE INTO offline_action_keys
+                    (idempotency_key, kind, ref_id, created_at)
+                    VALUES (?, 'message', 0, NOW())
                 ");
+                $claim->execute([$key]);
 
-                $stmt->execute([
-                    $customerId,
-                    $owner["id"],
-                    $text
-                ]);
+                if ($claim->rowCount() === 0) {
+                    $pdo->rollBack();
+                    $message = "Message sent successfully.";
+                    $messageType = "success";
+                } else {
+                    $stmt = $pdo->prepare("
+                        INSERT INTO messages
+                        (customer_id, owner_id, message)
+                        VALUES (?, ?, ?)
+                    ");
 
-                audit_log('message_sent', [
-                    'owner_id' => $owner['id'],
-                    'length' => $textLength,
-                ]);
-                $message = "Message sent successfully.";
-                $messageType = "success";
+                    $stmt->execute([
+                        $customerId,
+                        $owner["id"],
+                        $text
+                    ]);
+                    $messageId = (int) $pdo->lastInsertId();
+
+                    $stmt = $pdo->prepare("
+                        UPDATE offline_action_keys
+                        SET ref_id = ?
+                        WHERE idempotency_key = ? AND kind = 'message'
+                    ");
+                    $stmt->execute([$messageId, $key]);
+
+                    $pdo->commit();
+
+                    audit_log('message_sent', [
+                        'owner_id' => $owner['id'],
+                        'length' => $textLength,
+                    ]);
+                    $message = "Message sent successfully.";
+                    $messageType = "success";
+                }
             }
         }
     }
@@ -72,6 +110,9 @@ try {
     $stmt->execute([$_SESSION["user_id"]]);
     $messages = $stmt->fetchAll(PDO::FETCH_ASSOC);
 } catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
     error_log("Message page error: " . $e->getMessage());
     // A degraded 200 response must not be treated as fresh message history by
     // the post-sync section refresher. The user-facing notice is unchanged.
@@ -247,6 +288,10 @@ $customerName = $_SESSION["name"] ?? "Customer";
             type="hidden"
             name="csrf_token"
             value="<?= htmlspecialchars($_SESSION["csrf_token"], ENT_QUOTES, "UTF-8") ?>">
+            <input
+            type="hidden"
+            name="message_key"
+            value="<?= htmlspecialchars($messageKey, ENT_QUOTES, "UTF-8") ?>">
             <div>
                 <label for="message" class="mb-2 block text-sm font-medium text-gray-700">
                     Your Message
@@ -387,55 +432,8 @@ $customerName = $_SESSION["name"] ?? "Customer";
         }
     });
 
-    // Offline actions are kept on the device and written to the database
-    // automatically once there is a real connection. The small status pill can
-    // show that the message is still waiting.
-    (function () {
-        var form = document.getElementById("sendMessageForm");
-        if (!form) return;
-
-        function queueKey() {
-            if (window.crypto && crypto.randomUUID) {
-                return crypto.randomUUID();
-            }
-            return "m" + Date.now() + "-" + Math.random().toString(36).slice(2, 12);
-        }
-
-        form.addEventListener("submit", function (event) {
-            if (form.dataset.ptHandled === "1") return;
-            if (!window.PTOfflineQueue || !window.PTOnline) return;
-
-            event.preventDefault();
-            var submitter = event.submitter;
-            var button = form.querySelector('button[type="submit"]');
-            if (button) button.disabled = true;
-
-            window.PTOnline.resolve().then(function (online) {
-                if (online) {
-                    window.PTOnline.submitNaturally(form, submitter);
-                    return;
-                }
-
-                var text = form.elements.message.value.trim();
-                if (text === "") {
-                    if (button) button.disabled = false;
-                    return;
-                }
-
-                window.PTOfflineQueue.enqueue({
-                    kind: "message",
-                    payload: {
-                        idempotency_key: queueKey(),
-                        message: text
-                    }
-                }).then(function () {
-                    form.reset();
-                }).catch(function () {
-                    if (button) button.disabled = false;
-                });
-            });
-        });
-    }());
+    // Offline messaging is view/input only. PTOfflineGuard blocks the submit;
+    // no message is queued and the form is never reset with fake success.
 
     window.addEventListener("DOMContentLoaded", function () {
         if (!window.PTSyncRefresh || typeof window.PTSyncRefresh.register !== "function") {

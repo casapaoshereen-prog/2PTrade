@@ -424,12 +424,58 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
                         window.PT_OFFLINE_ACCOUNT_ID = identity.accountId;
                         window.PT_OFFLINE_ACCOUNT_ID_PREVIOUS = identity.previousAccountId || "";
                         window.PT_USER_ROLE = identity.role;
-                        var target = new URL(appUrl('offline/app.html'));
-                        target.searchParams.set(
-                            'view',
-                            identity.role === 'owner' ? 'owner/dashboard' : 'customer/home'
-                        );
-                        location.replace(target.href);
+
+                        var unlockExpiresAt = Number(identity.expiresAt) || 0;
+                        if (!(unlockExpiresAt > Date.now())) {
+                            throw new Error(
+                                "Offline access expired. Reconnect and sign in online again."
+                            );
+                        }
+
+                        var homePath = identity.role === 'owner'
+                            ? 'owner/dashboard.php'
+                            : 'customer/home.php';
+                        var bridge = window.PTPrivatePages;
+                        var active = bridge && bridge.setActive
+                            ? bridge.setActive(
+                                identity.accountId,
+                                identity.previousAccountId || '',
+                                identity.role,
+                                { mode: "unlock", unlockExpiresAt: unlockExpiresAt }
+                              ).catch(function () { return { ok: false }; })
+                            : Promise.resolve({ ok: false });
+                        var cached = bridge && bridge.hasPage
+                            ? bridge.hasPage(identity.accountId, homePath)
+                            : Promise.resolve(false);
+
+                        return Promise.all([active, cached]).then(function (results) {
+                            var ack = results[0];
+                            var ackValid = ack && ack.ok === true &&
+                                ack.accountId === identity.accountId &&
+                                ack.role === identity.role &&
+                                ack.authMode === "unlock" &&
+                                Number(ack.unlockExpiresAt) > Date.now();
+
+                            if (!ackValid) {
+                                throw new Error(
+                                    "Offline access could not be confirmed. Please try again."
+                                );
+                            }
+
+                            // Both the confirmed unlock and a cached page are
+                            // required before navigating to the cached PHP UI.
+                            if (results[1]) {
+                                location.replace(appUrl(homePath));
+                                return;
+                            }
+
+                            var target = new URL(appUrl('offline/app.html'));
+                            target.searchParams.set(
+                                'view',
+                                identity.role === 'owner' ? 'owner/dashboard' : 'customer/home'
+                            );
+                            location.replace(target.href);
+                        });
                     });
                 });
             }).catch(function (error) {

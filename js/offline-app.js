@@ -90,6 +90,59 @@
         return role === 'owner' ? 'owner/dashboard' : 'customer/home';
     }
 
+    function cachedHomePath(role) {
+        return role === 'owner' ? 'owner/dashboard.php' : 'customer/home.php';
+    }
+
+    function unlockAckValid(result, identity) {
+        return !!(
+            result &&
+            result.ok === true &&
+            result.accountId === identity.accountId &&
+            result.role === identity.role &&
+            result.authMode === 'unlock' &&
+            Number(result.unlockExpiresAt) > Date.now()
+        );
+    }
+
+    function redirectAfterOfflineUnlock(identity) {
+        var homePath = cachedHomePath(identity.role);
+        var unlockExpiresAt = Number(identity.expiresAt) || 0;
+        if (!(unlockExpiresAt > Date.now())) {
+            return Promise.reject(new Error(
+                'Offline access expired. Reconnect and sign in online again.'
+            ));
+        }
+
+        var bridge = window.PTPrivatePages;
+        var active = bridge && bridge.setActive
+            ? bridge.setActive(
+                identity.accountId,
+                identity.previousAccountId || '',
+                identity.role,
+                { mode: 'unlock', unlockExpiresAt: unlockExpiresAt }
+            ).catch(function () { return { ok: false }; })
+            : Promise.resolve({ ok: false });
+        var cached = bridge && bridge.hasPage
+            ? bridge.hasPage(identity.accountId, homePath)
+            : Promise.resolve(false);
+
+        return Promise.all([active, cached]).then(function (results) {
+            if (!unlockAckValid(results[0], identity)) {
+                throw new Error('Offline access could not be confirmed. Please try again.');
+            }
+
+            if (results[1]) {
+                location.replace(appUrl(homePath));
+                return;
+            }
+
+            var target = new URL(appUrl('offline/app.html'));
+            target.searchParams.set('view', defaultView(identity.role));
+            location.replace(target.href);
+        });
+    }
+
     function currentView(role) {
         var requested = '';
         try {
@@ -783,6 +836,11 @@
         if (lockButton) {
             lockButton.addEventListener('click', function () {
                 window.PTOfflineIdentity.lock().then(function () {
+                    var bridge = window.PTPrivatePages;
+                    return bridge && bridge.clearActive
+                        ? bridge.clearActive().catch(function () { return { ok: false }; })
+                        : Promise.resolve({ ok: false });
+                }).then(function () {
                     location.replace(appUrl('offline/login.html'));
                 });
             });
@@ -796,6 +854,16 @@
                 )) return;
 
                 window.PTOfflineIdentity.remove().then(function () {
+                    var bridge = window.PTPrivatePages;
+                    if (!bridge) return Promise.resolve();
+
+                    var accountId = (activeIdentity && activeIdentity.accountId) ||
+                        window.PT_OFFLINE_ACCOUNT_ID || '';
+                    return Promise.all([
+                        bridge.removeAccount(accountId).catch(function () { return { ok: false }; }),
+                        bridge.clearActive().catch(function () { return { ok: false }; })
+                    ]);
+                }).then(function () {
                     location.replace(appUrl('offline/login.html'));
                 });
             });
@@ -829,9 +897,7 @@
                     window.PT_OFFLINE_ACCOUNT_ID = identity.accountId;
                     window.PT_OFFLINE_ACCOUNT_ID_PREVIOUS = identity.previousAccountId || '';
                     window.PT_USER_ROLE = identity.role;
-                    location.replace(appUrl(
-                        'offline/app.html?view=' + encodeURIComponent(defaultView(identity.role))
-                    ));
+                    return redirectAfterOfflineUnlock(identity);
                 }).catch(function (error) {
                     button.dataset.ptBusy = '';
                     button.disabled = false;

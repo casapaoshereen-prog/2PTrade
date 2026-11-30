@@ -1083,69 +1083,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
     }
     window.addEventListener("load", renderOfflineCart);
 
-    (function () {
-        var checkoutForm = document.querySelector('form[enctype="multipart/form-data"]');
-        if (!checkoutForm) return;
-
-        function queueKey() {
-            if (window.crypto && crypto.randomUUID) {
-                return crypto.randomUUID();
-            }
-            return "o" + Date.now() + "-" + Math.random().toString(36).slice(2, 12);
-        }
-
-        checkoutForm.addEventListener("submit", function (event) {
-            if (checkoutForm.dataset.ptHandled === "1") return;
-            if (!window.PTOfflineQueue || !window.PTOnline) return;
-
-            event.preventDefault();
-            var submitter = event.submitter;
-            var button = checkoutForm.querySelector('button[type="submit"]');
-            if (button) button.disabled = true;
-
-            window.PTOnline.resolve().then(function (online) {
-                if (online) {
-                    window.PTOnline.submitNaturally(checkoutForm, submitter);
-                    return;
-                }
-
-                var items = (window.PT_CHECKOUT_CART || []).map(function (item) {
-                    return {
-                        product_id: parseInt(item.id, 10),
-                        quantity: parseFloat(item.quantity)
-                    };
-                }).filter(function (item) {
-                    return item.product_id > 0 && item.quantity > 0;
-                });
-
-                if (items.length === 0) {
-                    if (button) button.disabled = false;
-                    return;
-                }
-
-                var payload = {
-                    idempotency_key: queueKey(),
-                    delivery_address: document.getElementById("delivery_address").value.trim(),
-                    contact_number: document.getElementById("contact_number").value.trim(),
-                    payment_method: "Cash on Delivery",
-                    items: items
-                };
-
-                window.PTOfflineQueue.enqueue({ kind: "order", payload: payload })
-                    .then(function () {
-                        if (window.PTOfflineCart) {
-                            window.PTOfflineCart.clear().catch(function () {});
-                        }
-                        var cartKey = "pt_cart_" + (window.PT_USER_ID || "guest");
-                        try { localStorage.removeItem(cartKey); } catch (e) {}
-                        window.location.href = "home.php";
-                    })
-                    .catch(function () {
-                        if (button) button.disabled = false;
-                    });
-            });
-        });
-    }());
+    // Offline checkout is view/input only. PTOfflineGuard blocks the submit and
+    // this page no longer queues an order or clears local user data.
 
 </script>
 

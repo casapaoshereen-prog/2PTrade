@@ -43,10 +43,29 @@
         return readKey(storageKey);
     }
 
+    function mutationsBlocked() {
+        return window.PT_OFFLINE_VIEW_ONLY === true || !!(
+            window.PTOnline &&
+            typeof window.PTOnline.isOnline === 'function' &&
+            window.PTOnline.isOnline() === false
+        );
+    }
+
+    function offlineNotice() {
+        if (window.PTOfflineGuard && typeof window.PTOfflineGuard.notice === 'function' &&
+            window.PTOfflineGuard.OFFLINE_MESSAGE) {
+            window.PTOfflineGuard.notice(window.PTOfflineGuard.OFFLINE_MESSAGE);
+        }
+    }
+
     function write(items) {
         var storageKey = key();
         if (!storageKey) {
             return Promise.reject(new Error('Sign in again before saving a local cart.'));
+        }
+        if (mutationsBlocked()) {
+            offlineNotice();
+            return Promise.reject(new Error('Offline viewing is read-only. Reconnect to make changes.'));
         }
 
         try {

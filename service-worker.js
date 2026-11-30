@@ -2,16 +2,24 @@
 // asset URLs from that scope. This works at a domain root (Render), in a
 // subfolder (Laragon /2ptrade1/), and behind a tunnel.
 const APP_BASE = new URL(self.registration.scope || self.location.href).pathname;
-const CACHE_NAME = '2ptrade-pwa-v32';
+const CACHE_NAME = '2ptrade-pwa-v35';
 const APP_PREFIX = '2ptrade-';
 
+// Private pages live in their own cache so normal cache-version cleanup never
+// deletes a user's last-seen authenticated pages. Entries are account-keyed and
+// sanitized; they are display-only and never treated as a server session.
+const PRIVATE_CACHE = 'pt-private-pages-v1';
+const PRIVATE_PREFIX = APP_BASE + '__pt_private_pages/';
+const ACTIVE_URL = APP_BASE + '__pt_private_active.json';
+const MAX_PRIVATE_PAGES_PER_ACCOUNT = 30;
+
 const LOGIN_URL = APP_BASE + 'login.php';
+const REGISTER_URL = APP_BASE + 'register.php';
 const ROOT_URL = APP_BASE;
 const INDEX_URL = APP_BASE + 'index.php';
 
-// Protected pages that have saved offline views. When the network is down,
-// redirect to the read-only shell instead of replaying authenticated HTML.
-// The shell still requires local enrollment and shows only saved data.
+// Mapped views are a last-resort fallback only. The preferred offline UI is the
+// sanitized, account-keyed PHP page that was last seen while online.
 const OFFLINE_VIEWS = {
     [APP_BASE + 'customer/home.php']: 'customer/home',
     [APP_BASE + 'customer/product-details.php']: 'customer/product-details',
@@ -26,8 +34,8 @@ const OFFLINE_VIEWS = {
     [APP_BASE + 'owner/pig-records.php']: 'owner/pig-records'
 };
 
-// Only public assets are pre-cached. Authenticated PHP pages are never served
-// from cache as if the user were still signed in.
+// Only public assets are pre-cached here. Authenticated PHP pages are stored
+// separately in PRIVATE_CACHE after stripping CSRF tokens.
 const CORE_ASSETS = [
     APP_BASE + 'css/output.css',
     APP_BASE + 'js/pwa-register.js',
@@ -40,6 +48,8 @@ const CORE_ASSETS = [
     APP_BASE + 'js/offline-prefetch.js',
     APP_BASE + 'js/offline-identity.js',
     APP_BASE + 'js/offline-app.js',
+    APP_BASE + 'js/offline-guard.js',
+    APP_BASE + 'js/online-recovery.js',
     APP_BASE + 'offline/login.html',
     APP_BASE + 'offline/app.html',
     APP_BASE + 'manifest.json',
@@ -64,6 +74,8 @@ const STATIC_ASSETS = [
     APP_BASE + 'js/offline-prefetch.js',
     APP_BASE + 'js/offline-identity.js',
     APP_BASE + 'js/offline-app.js',
+    APP_BASE + 'js/offline-guard.js',
+    APP_BASE + 'js/online-recovery.js',
     APP_BASE + 'offline/login.html',
     APP_BASE + 'offline/app.html',
     APP_BASE + 'manifest.json',
@@ -193,21 +205,314 @@ self.addEventListener('sync', (event) => {
     })());
 });
 
+// PRIVATE PAGE CACHE HELPERS
+function privateRequest(accountId, url) {
+    const source = new URL(url);
+    const key = source.pathname + source.search;
+    return new Request(
+        PRIVATE_PREFIX + encodeURIComponent(accountId) + '/' + encodeURIComponent(key),
+        { cache: 'no-store' }
+    );
+}
+
+function accountFromPrivateUrl(pathname) {
+    if (!pathname.startsWith(PRIVATE_PREFIX)) return '';
+    const rest = pathname.slice(PRIVATE_PREFIX.length);
+    if (!rest) return '';
+    try {
+        return decodeURIComponent(rest.split('/')[0] || '');
+    } catch (error) {
+        return '';
+    }
+}
+
+function extractGlobal(html, name) {
+    const pattern = new RegExp('window\\.' + name + '\\s*=\\s*("(?:\\\\.|[^"\\\\])*")');
+    const match = html.match(pattern);
+    if (!match) return '';
+    try {
+        return String(JSON.parse(match[1]) || '');
+    } catch (error) {
+        return '';
+    }
+}
+
+function stripCsrfTokens(html) {
+    return html.replace(/<input\b[^>]*>/gi, function (tag) {
+        if (!/\bname\s*=\s*["']?csrf_token["']?/i.test(tag)) return tag;
+        if (/\bvalue\s*=\s*["'][^"']*["']/i.test(tag)) {
+            return tag.replace(/\bvalue\s*=\s*["'][^"']*["']/i, 'value=""');
+        }
+        if (/\bvalue\s*=\s*[^\s>]+/i.test(tag)) {
+            return tag.replace(/\bvalue\s*=\s*[^\s>]+/i, 'value=""');
+        }
+        return tag.replace(/(\/?>)/, ' value=""$1');
+    });
+}
+
+async function readActiveAccount() {
+    const cache = await caches.open(PRIVATE_CACHE);
+    const response = await cache.match(new Request(ACTIVE_URL, { cache: 'no-store' }));
+    if (!response) return null;
+    try {
+        return await response.json();
+    } catch (error) {
+        return null;
+    }
+}
+
+async function writeActiveAccount(accountId, previousAccountId, role, authInfo) {
+    const normalizedAccountId = String(accountId || '');
+    const normalizedRole = String(role || '');
+    if (!normalizedAccountId || (normalizedRole !== 'owner' && normalizedRole !== 'customer')) {
+        return null;
+    }
+
+    const info = authInfo || {};
+    const authMode = info.mode === 'unlock' ? 'unlock' : 'session';
+    const unlockExpiresAt = authMode === 'unlock' ? Number(info.unlockExpiresAt) || 0 : 0;
+    if (authMode === 'unlock' && !(unlockExpiresAt > Date.now())) {
+        return null;
+    }
+
+    const record = {
+        accountId: normalizedAccountId,
+        previousAccountId: String(previousAccountId || ''),
+        role: normalizedRole,
+        authMode: authMode,
+        unlockExpiresAt: unlockExpiresAt,
+        savedAt: Date.now()
+    };
+
+    const cache = await caches.open(PRIVATE_CACHE);
+    await cache.put(new Request(ACTIVE_URL, { cache: 'no-store' }), new Response(
+        JSON.stringify(record),
+        { headers: { 'Content-Type': 'application/json; charset=utf-8' } }
+    ));
+    return record;
+}
+
+async function clearActiveAccount() {
+    const cache = await caches.open(PRIVATE_CACHE);
+    await cache.delete(new Request(ACTIVE_URL, { cache: 'no-store' }));
+}
+
+function validUnlockGrant(active) {
+    return !!(
+        active &&
+        active.authMode === 'unlock' &&
+        active.accountId &&
+        (active.role === 'owner' || active.role === 'customer') &&
+        Number(active.unlockExpiresAt) > Date.now()
+    );
+}
+
+async function prunePrivatePages(cache, accountId) {
+    const prefix = PRIVATE_PREFIX + encodeURIComponent(accountId) + '/';
+    const requests = (await cache.keys()).filter(request => request.url.startsWith(prefix));
+    if (requests.length <= MAX_PRIVATE_PAGES_PER_ACCOUNT) return;
+
+    const entries = await Promise.all(requests.map(async request => {
+        const response = await cache.match(request);
+        const savedAt = response ? Number(response.headers.get('X-PT-Saved-At') || 0) : 0;
+        return { request: request, savedAt: savedAt };
+    }));
+    entries.sort((a, b) => a.savedAt - b.savedAt);
+    const extra = entries.slice(0, entries.length - MAX_PRIVATE_PAGES_PER_ACCOUNT);
+    await Promise.all(extra.map(entry => cache.delete(entry.request)));
+}
+
+async function privatePageExists(url) {
+    let source;
+    try {
+        source = new URL(url);
+    } catch (error) {
+        return false;
+    }
+
+    const key = source.pathname + source.search;
+    const cache = await caches.open(PRIVATE_CACHE);
+
+    for (const request of await cache.keys()) {
+        if (!request.url.startsWith(PRIVATE_PREFIX)) continue;
+        const rest = request.url.slice(PRIVATE_PREFIX.length);
+        const slash = rest.indexOf('/');
+        if (slash === -1) continue;
+        try {
+            if (decodeURIComponent(rest.slice(slash + 1)) === key) return true;
+        } catch (error) {}
+    }
+    return false;
+}
+
+async function cachePrivatePage(accountId, url, html, role) {
+    if (!accountId || !html) return;
+    const cache = await caches.open(PRIVATE_CACHE);
+    await cache.put(privateRequest(accountId, url), new Response(html, {
+        headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'X-PT-Account-Id': String(accountId),
+            'X-PT-Role': String(role || ''),
+            'X-PT-Saved-At': String(Date.now()),
+            'X-PT-Sanitized': '1'
+        }
+    }));
+    await prunePrivatePages(cache, accountId);
+}
+
+function injectPrivateGate(html, accountId, role) {
+    const snippet =
+        '<style>html.pt-offline-pending{visibility:hidden!important}</style>' +
+        '<' + 'script>(function(){' +
+        'window.PT_PRIVATE_OFFLINE_PAGE=true;' +
+        'window.PT_PRIVATE_OFFLINE_AUTHORIZED=false;' +
+        'window.PT_PRIVATE_PAGE_ACCOUNT=' + JSON.stringify(String(accountId || '')) + ';' +
+        'window.PT_PRIVATE_PAGE_ROLE=' + JSON.stringify(String(role || '')) + ';' +
+        'document.documentElement.classList.add("pt-offline-pending");' +
+        'function ptDenyPrivate(){try{window.location.replace(new URL("offline/login.html",window.PT_APP_BASE||document.baseURI).href);}catch(e){}}' +
+        'function ptAuthorizePrivate(){' +
+        'var bridge=window.PTPrivatePages;' +
+        'if(!bridge||typeof bridge.verifyPrivateAccess!=="function"){' +
+        'window.__ptPrivateAuthTries=(window.__ptPrivateAuthTries||0)+1;' +
+        'if(window.__ptPrivateAuthTries<100){setTimeout(ptAuthorizePrivate,50);}else{ptDenyPrivate();}' +
+        'return;' +
+        '}' +
+        'bridge.verifyPrivateAccess(window.PT_PRIVATE_PAGE_ACCOUNT,window.PT_PRIVATE_PAGE_ROLE).then(function(result){' +
+        'if(result&&result.ok===true&&result.accountId===window.PT_PRIVATE_PAGE_ACCOUNT&&result.role===window.PT_PRIVATE_PAGE_ROLE){' +
+        'window.PT_PRIVATE_OFFLINE_AUTHORIZED=true;' +
+        'document.documentElement.classList.remove("pt-offline-pending");' +
+        '}else{ptDenyPrivate();}' +
+        '}).catch(ptDenyPrivate);' +
+        '}' +
+        'if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",ptAuthorizePrivate,{once:true});}else{ptAuthorizePrivate();}' +
+        '})();</' + 'script>';
+    const head = html.match(/<head[^>]*>/i);
+    if (head) {
+        return html.replace(head[0], head[0] + snippet);
+    }
+    return snippet + html;
+}
+
+async function privatePageFallback(request) {
+    const active = await readActiveAccount();
+
+    // A live PHP session pointer is not permission to read a cached page
+    // offline. Only a fresh, unexpired offline unlock grant is accepted.
+    if (!validUnlockGrant(active)) return null;
+
+    const cache = await caches.open(PRIVATE_CACHE);
+    const response = await cache.match(privateRequest(active.accountId, request.url));
+    if (!response) return null;
+
+    const accountId = response.headers.get('X-PT-Account-Id') || '';
+    const role = response.headers.get('X-PT-Role') || '';
+
+    // Fail closed on any account or role mismatch.
+    if (!accountId || accountId !== active.accountId) return null;
+    if (!role || role !== active.role) return null;
+    if (role !== 'owner' && role !== 'customer') return null;
+
+    const html = injectPrivateGate(await response.text(), accountId, role);
+
+    return new Response(html, {
+        status: 200,
+        headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'X-PT-Private-Offline': '1'
+        }
+    });
+}
+
+async function removePrivateAccount(accountId) {
+    if (!accountId) return;
+    const cache = await caches.open(PRIVATE_CACHE);
+    const prefix = PRIVATE_PREFIX + encodeURIComponent(accountId) + '/';
+    const requests = (await cache.keys()).filter(request => request.url.startsWith(prefix));
+    await Promise.all(requests.map(request => cache.delete(request)));
+
+    const active = await readActiveAccount();
+    if (active && active.accountId === accountId) {
+        await clearActiveAccount();
+    }
+}
+
+function replyToMessage(event, result) {
+    if (!event.ports || !event.ports[0]) return;
+    try {
+        event.ports[0].postMessage(result || { ok: true });
+    } catch (error) {}
+}
+
 self.addEventListener('message', (event) => {
-    if (event.data && event.data.type === 'PT_SKIP_WAITING') {
+    const data = event.data || {};
+
+    if (data.type === 'PT_SKIP_WAITING') {
         self.skipWaiting();
+        replyToMessage(event, { ok: true });
+        return;
+    }
+
+    if (data.type === 'PT_SET_ACTIVE_ACCOUNT') {
+        event.waitUntil(writeActiveAccount(
+            data.accountId,
+            data.previousAccountId,
+            data.role,
+            data.authInfo
+        ).then(
+            (record) => replyToMessage(event, record ? {
+                ok: true,
+                accountId: record.accountId,
+                role: record.role,
+                authMode: record.authMode,
+                unlockExpiresAt: record.unlockExpiresAt
+            } : { ok: false }),
+            () => replyToMessage(event, { ok: false })
+        ));
+        return;
+    }
+
+    if (data.type === 'PT_VERIFY_PRIVATE_ACCESS') {
+        event.waitUntil((async () => {
+            const active = await readActiveAccount();
+            const accountId = String(data.accountId || '');
+            const role = String(data.role || '');
+            const ok = !!(
+                validUnlockGrant(active) &&
+                active.accountId === accountId &&
+                active.role === role
+            );
+            replyToMessage(event, { ok: ok, accountId: accountId, role: role });
+        })());
+        return;
+    }
+
+    if (data.type === 'PT_CLEAR_ACTIVE_ACCOUNT') {
+        event.waitUntil(clearActiveAccount().then(
+            () => replyToMessage(event, { ok: true }),
+            () => replyToMessage(event, { ok: false })
+        ));
+        return;
+    }
+
+    if (data.type === 'PT_REMOVE_ACCOUNT_PAGES') {
+        event.waitUntil(removePrivateAccount(data.accountId).then(
+            () => replyToMessage(event, { ok: true }),
+            () => replyToMessage(event, { ok: false })
+        ));
     }
 });
 
 // FETCH
 function isProtectedPage(pathname) {
     return pathname === LOGIN_URL ||
+        pathname === REGISTER_URL ||
         pathname.startsWith(APP_BASE + 'customer/') ||
         pathname.startsWith(APP_BASE + 'owner/');
 }
 
-async function offlineFallback(cache, request) {
+async function offlineFallback(cache, request, options) {
     const pathname = new URL(request.url).pathname;
+    const allowPrivate = !options || options.allowPrivate !== false;
 
     // Static login shell: same look as login.php, but no PHP session, CSRF
     // token, or authenticated HTML is ever cached or replayed.
@@ -234,8 +539,31 @@ async function offlineFallback(cache, request) {
         if (appShell) return appShell;
     }
 
-    // Pages with saved offline views open in the read-only shell instead of
-    // replaying authenticated HTML. Preserve product id so details can render.
+    // Preferred offline UI: the sanitized PHP page last seen online. It is
+    // account-keyed and only served after a successful offline unlock set the
+    // active account. Never treat it as a valid server session.
+    if (
+        isProtectedPage(pathname) &&
+        pathname !== LOGIN_URL &&
+        pathname !== REGISTER_URL
+    ) {
+        if (allowPrivate) {
+            const privatePage = await privatePageFallback(request);
+            if (privatePage) return privatePage;
+        }
+
+        // A cached private page exists but authorization failed, or the server
+        // returned 5xx. Fail closed instead of degrading to the shared shell.
+        if (await privatePageExists(request.url)) {
+            return new Response('2PTrade is offline. Connect to the internet and try again.', {
+                status: 503,
+                headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+            });
+        }
+    }
+
+    // If no private page was cached, use the old read-only shell as fallback.
+    // Preserve product id so details can render.
     if (Object.prototype.hasOwnProperty.call(OFFLINE_VIEWS, pathname)) {
         const view = OFFLINE_VIEWS[pathname];
         const destination = new URL(APP_BASE + 'offline/app.html', self.location.origin);
@@ -302,26 +630,69 @@ self.addEventListener('fetch', (event) => {
             try {
                 const response = await fetch(request);
 
+                // A real login/register response means there is no authenticated
+                // PHP session to keep authorized. This also covers direct logout
+                // and expired-session redirects even when logout JS never runs.
+                const finalUrl = response.url || request.url;
+                let finalPathname = url.pathname;
+                try {
+                    finalPathname = new URL(finalUrl, request.url).pathname;
+                } catch (error) {}
+                if (
+                    url.pathname === LOGIN_URL ||
+                    url.pathname === REGISTER_URL ||
+                    finalPathname === LOGIN_URL ||
+                    finalPathname === REGISTER_URL
+                ) {
+                    await clearActiveAccount();
+                }
+
                 const pathname = url.pathname;
                 if (
                     response.ok &&
                     response.type === 'basic' &&
                     response.url === request.url &&
-                    !isProtectedPage(pathname) &&
                     pathname !== APP_BASE + 'offline/app.html'
                 ) {
-                    await cache.put(request, response.clone());
+                    const html = await response.clone().text();
+                    const accountId = extractGlobal(html, 'PT_OFFLINE_ACCOUNT_ID');
+                    const previousAccountId = extractGlobal(
+                        html,
+                        'PT_OFFLINE_ACCOUNT_ID_PREVIOUS'
+                    );
+                    const role = extractGlobal(html, 'PT_USER_ROLE');
+
+                    const authenticatedPage = !!accountId &&
+                        (role === 'owner' || role === 'customer') &&
+                        (pathname.startsWith(APP_BASE + 'customer/') ||
+                         pathname.startsWith(APP_BASE + 'owner/'));
+
+                    if (authenticatedPage) {
+                        await cachePrivatePage(
+                            accountId,
+                            request.url,
+                            stripCsrfTokens(html),
+                            role
+                        );
+                        await writeActiveAccount(accountId, previousAccountId, role);
+                    } else if (!isProtectedPage(pathname)) {
+                        // No login/register page is cached here: their CSRF
+                        // tokens must never be replayed offline.
+                        await cache.put(request, response.clone());
+                    }
                 }
 
-                // Some offline/proxy setups return 502-504 instead of failing
-                // the fetch. Use the same fallback in that case too.
+                // 502-504 are server responses, not proof that the device is
+                // offline. Never use them to authorize private cached pages.
                 if (serverUnreachable(response)) {
-                    return await offlineFallback(cache, request);
+                    return await offlineFallback(cache, request, { allowPrivate: false });
                 }
 
                 return response;
             } catch (error) {
-                return await offlineFallback(cache, request);
+                // A genuine fetch rejection may use the private fallback, but
+                // only after it passes the explicit unlock-grant checks.
+                return await offlineFallback(cache, request, { allowPrivate: true });
             }
         })());
 

@@ -549,13 +549,6 @@ if ($storedImage !== "" && is_file(__DIR__ . "/../uploads/" . $storedImage)) {
             }
         }
 
-        function queueKey() {
-            if (window.crypto && crypto.randomUUID) {
-                return crypto.randomUUID();
-            }
-            return "o" + Date.now() + "-" + Math.random().toString(36).slice(2, 12);
-        }
-
         function updateOfflineFields(confirmed) {
             if (!offlineFields) return;
             var offline = window.PTOnline &&
@@ -576,97 +569,8 @@ if ($storedImage !== "" && is_file(__DIR__ . "/../uploads/" . $storedImage)) {
             updateOfflineFields(confirmed);
         });
 
-        // Offline Buy Now saves the selection in the local cart and queues an
-        // order with the same payload shape used by the checkout page. It no
-        // longer navigates to the protected checkout route, which is not
-        // available offline.
-        form.addEventListener("submit", function (event) {
-            if (form.dataset.ptHandled === "1") return;
-            if (!window.PTOfflineCart || !window.PTOfflineQueue || !window.PTOnline) return;
-
-            event.preventDefault();
-            form.dataset.ptHandled = "1";
-
-            var submitter = event.submitter;
-            var button = form.querySelector('button[type="submit"]');
-            if (button) button.disabled = true;
-
-            window.PTOnline.resolve().then(function (online) {
-                if (online) {
-                    window.PTOnline.submitNaturally(form, submitter);
-                    return null;
-                }
-
-                updateOfflineFields(true);
-
-                var productId = parseInt(form.dataset.productId || "0", 10);
-                var quantity = parseFloat(quantityInput.value);
-                if (!(productId > 0) || !(quantity > 0) || quantity > maxStock || quantity > 1000) {
-                    notify(
-                        "Cannot save offline order",
-                        "Enter a quantity within the available stock.",
-                        "error"
-                    );
-                    return null;
-                }
-
-                var address = addressInput ? addressInput.value.trim() : "";
-                var contact = contactInput ? contactInput.value.trim() : "";
-
-                if (address === "" || address.length > 1000) {
-                    notify(
-                        "Cannot save offline order",
-                        "Enter a delivery address to save this order offline.",
-                        "error"
-                    );
-                    return null;
-                }
-
-                if (!/^09[0-9]{9}$/.test(contact)) {
-                    notify(
-                        "Cannot save offline order",
-                        "Enter an 11-digit mobile number starting with 09.",
-                        "error"
-                    );
-                    return null;
-                }
-
-                return window.PTOfflineCart.set({
-                    product_id: productId,
-                    name: form.dataset.productName || "Product",
-                    price: form.dataset.price || "0",
-                    unit: form.dataset.productUnit || "",
-                    quantity: quantity
-                }).then(function () {
-                    var payload = {
-                        idempotency_key: queueKey(),
-                        delivery_address: address,
-                        contact_number: contact,
-                        payment_method: "Cash on Delivery",
-                        items: [{ product_id: productId, quantity: quantity }]
-                    };
-
-                    return window.PTOfflineQueue.enqueue({ kind: "order", payload: payload });
-                }).then(function () {
-                    notify(
-                        "Order pending sync",
-                        "Your order is saved on this device as Cash on Delivery. It will sync automatically when the connection returns."
-                    );
-                    if (button) {
-                        button.textContent = "Order saved offline";
-                        button.setAttribute("aria-disabled", "true");
-                    }
-                });
-            }).catch(function () {
-                form.dataset.ptHandled = "";
-                if (button) button.disabled = false;
-                notify(
-                    "Unable to save offline order",
-                    "Could not save this order. Please try again.",
-                    "error"
-                );
-            });
-        });
+        // Offline is view/input only. PTOfflineGuard blocks the submit; this
+        // page no longer creates a local cart or outbox entry.
 
         updateEstimatedTotal();
     }());

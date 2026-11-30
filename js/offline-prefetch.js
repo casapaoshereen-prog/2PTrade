@@ -1,14 +1,14 @@
 /*
  * Warm only public offline assets.
  *
- * Authenticated PHP pages are never cached for offline navigation, so no stale
- * session or CSRF token can be replayed as if the user were still signed in.
+ * Authenticated pages are cached separately by the service worker in an
+ * account-keyed, CSRF-stripped private cache. Nothing here warms private data.
  */
 (function () {
     'use strict';
 
     // Bump this with the service-worker cache name to force a fresh warm-up.
-    var STAMP_KEY = 'pt_offline_prefetch_v32';
+    var STAMP_KEY = 'pt_offline_prefetch_v33';
     var MAX_AGE = 6 * 60 * 60 * 1000;
     var running = false;
 

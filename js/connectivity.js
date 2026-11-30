@@ -14,6 +14,7 @@
     var pending = null;
     var retryTimer = null;
     var failures = 0;
+    var initialized = false;
 
     // no-cors is enough: an opaque response still proves the request reached
     // the public internet. Several probes avoid a single provider outage.
@@ -93,7 +94,12 @@
             .catch(function () { return false; })
             .then(function (online) {
                 if (timer) clearTimeout(timer);
+
+                // Only a real false -> true transition triggers recovery. The
+                // initial check on page load is not a reconnection.
+                var restored = initialized && !state && online;
                 state = online;
+                initialized = true;
                 pending = null;
                 failures = online ? 0 : failures + 1;
 
@@ -109,6 +115,11 @@
                 }
 
                 emit(online || failures >= 2);
+                if (restored) {
+                    window.dispatchEvent(new CustomEvent('pt:online-restored', {
+                        detail: { online: true, confirmed: true }
+                    }));
+                }
                 return online;
             });
 

@@ -32,7 +32,8 @@ session_destroy();
 
 // Pending outbox entries are deliberately NOT deleted here. They are scoped
 // to a stable account namespace by the client and remain synchronizable when
-// the same account logs in again. Only private snapshots are cleared by JS.
+// the same account logs in again. Private cached pages are kept but locked;
+// only explicit remove-access deletes that account's private pages.
 
 audit_log('logout', ['user_id' => $logoutUserId]);
 

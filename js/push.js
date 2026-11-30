@@ -27,7 +27,7 @@
         return output;
     }
 
-    function saveSubscription(info) {
+    function saveSubscription(info, csrfToken) {
         return navigator.serviceWorker.ready
             .then(function (reg) {
                 return reg.pushManager.getSubscription().then(function (existing) {
@@ -47,7 +47,7 @@
                     credentials: 'same-origin',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        csrf_token: info.csrf_token,
+                        csrf_token: csrfToken,
                         subscription: subscription.toJSON()
                     })
                 }).then(function (response) {
@@ -69,17 +69,38 @@
             return Promise.resolve();
         }
 
-        return fetch(endpoint(), { credentials: 'same-origin', cache: 'no-store' })
-            .then(function (response) { return response.json(); })
-            .then(function (info) {
-                if (!info.ok || !info.publicKey) {
-                    throw new Error('Unable to load push configuration.');
-                }
-                return saveSubscription(info);
-            })
-            .catch(function (error) {
-                console.warn('2PTrade push setup failed:', error);
-            });
+        // A cached offline page has no live session. Do not silently write a
+        // push subscription until online recovery has refreshed the page.
+        if (window.PT_PRIVATE_OFFLINE_PAGE === true) {
+            return Promise.resolve();
+        }
+
+        if (!window.PTOnline || typeof window.PTOnline.resolve !== 'function') {
+            return Promise.resolve();
+        }
+
+        return window.PTOnline.resolve().then(function (online) {
+            if (!online) return null;
+            if (!window.PTOfflineState || typeof window.PTOfflineState.verify !== 'function') {
+                return null;
+            }
+            return window.PTOfflineState.verify();
+        }).then(function (verify) {
+            if (!verify || verify.ok !== true || !verify.csrfToken) {
+                return null;
+            }
+
+            return fetch(endpoint(), { credentials: 'same-origin', cache: 'no-store' })
+                .then(function (response) { return response.json(); })
+                .then(function (info) {
+                    if (!info.ok || !info.publicKey) {
+                        throw new Error('Unable to load push configuration.');
+                    }
+                    return saveSubscription(info, verify.csrfToken);
+                });
+        }).catch(function (error) {
+            console.warn('2PTrade push setup failed:', error);
+        });
     }
 
     function askOnFirstInteraction() {

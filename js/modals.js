@@ -206,7 +206,12 @@
                         if (submitter && typeof form.requestSubmit === 'function') {
                             form.requestSubmit(submitter);
                         } else {
-                            form.submit();
+                            if (window.PTOfflineGuard && typeof window.PTOfflineGuard.submit === "function") {
+                                window.PTOfflineGuard.submit(form, submitter);
+                            } else if (window.PTOnline && typeof window.PTOnline.isOnline === "function" &&
+                                window.PTOnline.isOnline()) {
+                                form.submit();
+                            }
                         }
                     }
                 });
