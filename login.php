@@ -282,6 +282,26 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
             loginButton.disabled = true;
             loginButton.textContent = "Signing in...";
 
+            function waitForOfflineIdentity(timeoutMs) {
+                if (window.PTOfflineIdentity && typeof window.PTOfflineIdentity.unlock === 'function') {
+                    return Promise.resolve(window.PTOfflineIdentity);
+                }
+                return new Promise(function (resolve) {
+                    var started = Date.now();
+                    var timer = setInterval(function () {
+                        if (window.PTOfflineIdentity && typeof window.PTOfflineIdentity.unlock === 'function') {
+                            clearInterval(timer);
+                            resolve(window.PTOfflineIdentity);
+                            return;
+                        }
+                        if (Date.now() - started >= timeoutMs) {
+                            clearInterval(timer);
+                            resolve(null);
+                        }
+                    }, 50);
+                });
+            }
+
             window.PTOnline.resolve().then(function (online) {
                 if (online) {
                     // form.submit() skips submit events, so the guarded form
@@ -290,11 +310,35 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
                     return;
                 }
 
+                var username = (document.getElementById("username").value || "");
+                var passwordValue = (document.getElementById("password").value || "");
+                return waitForOfflineIdentity(2500).then(function (identityApi) {
+                    if (!identityApi) {
+                        throw new Error(
+                            "Offline sign-in is not available right now. Reconnect and sign in online again."
+                        );
+                    }
+
+                    return identityApi.unlock(username, passwordValue).then(function (identity) {
+                        window.PT_OFFLINE_ACCOUNT_ID = identity.accountId;
+                        window.PT_OFFLINE_ACCOUNT_ID_PREVIOUS = identity.previousAccountId || "";
+                        window.PT_USER_ROLE = identity.role;
+                        var base = window.PT_APP_BASE || new URL("./", document.baseURI).href;
+                        var target = new URL("offline/app.html", base);
+                        target.searchParams.set(
+                            "view",
+                            identity.role === "owner" ? "owner/dashboard" : "customer/home"
+                        );
+                        location.replace(target.href);
+                    });
+                });
+            }).catch(function (error) {
                 submitted = false;
                 loginButton.disabled = false;
                 loginButton.textContent = "Log In";
                 ptOfflineNotice(
-                    "You are offline. Reconnect to sign in online, or close and reopen 2PTrade to use offline sign-in."
+                    (error && error.message) ||
+                    "Offline sign-in is not available. Reconnect and sign in online again."
                 );
             });
         });
