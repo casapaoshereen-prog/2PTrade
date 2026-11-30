@@ -249,8 +249,25 @@
         };
     }
 
+    function normalizeVerify(verify) {
+        if (!verify || typeof verify !== 'object') {
+            return {};
+        }
+        return {
+            ok: verify.ok === true,
+            verified: verify.verified === true,
+            accountId: String(verify.accountId || verify.account_id || ''),
+            previousAccountId: String(verify.previousAccountId || verify.previous_account_id || ''),
+            role: String(verify.role || ''),
+            csrfToken: String(verify.csrfToken || verify.csrf_token || ''),
+            credentialToken: String(verify.credentialToken || verify.credential_token || ''),
+            serverTime: Number(verify.serverTime || verify.server_time || 0) || 0
+        };
+    }
+
     function serverTime(verify) {
-        var seconds = verify && Number(verify.serverTime);
+        var normalized = normalizeVerify(verify);
+        var seconds = Number(normalized.serverTime);
         return seconds > 0 ? seconds * 1000 : Date.now();
     }
 
@@ -305,12 +322,13 @@
     }
 
     function accountMatches(record, verify) {
-        if (!record || !verify) {
+        var v = normalizeVerify(verify);
+        if (!record || !v.accountId) {
             return false;
         }
-        return record.accountId === verify.accountId ||
-            (!!verify.previousAccountId && record.accountId === verify.previousAccountId) ||
-            (!!record.previousAccountId && record.previousAccountId === verify.accountId);
+        return record.accountId === v.accountId ||
+            (!!v.previousAccountId && record.accountId === v.previousAccountId) ||
+            (!!record.previousAccountId && record.previousAccountId === v.accountId);
     }
 
     var api = {
@@ -366,10 +384,17 @@
         enroll: function (username, password, verify) {
             var name = cleanUsername(username);
             var secret = cleanPassword(password);
+            var v = normalizeVerify(verify);
             if (!name || !secret) {
                 return Promise.reject(new Error('Enter your username and password.'));
             }
-            if (!verify || verify.ok !== true || !verify.credentialToken) {
+            if (
+                !v.ok ||
+                !v.verified ||
+                !v.credentialToken ||
+                !v.accountId ||
+                !v.role
+            ) {
                 return Promise.reject(new Error('Online verification is required before enrollment.'));
             }
             if (!hasCrypto()) {
@@ -378,7 +403,7 @@
 
             return usernameKey(name).then(function (key) {
                 var salt = randomSalt();
-                var verifiedAt = serverTime(verify);
+                var verifiedAt = serverTime(v);
 
                 return derive(secret, salt, ITERATIONS).then(function (verifier) {
                     var record = {
@@ -386,10 +411,10 @@
                         salt: salt,
                         iterations: ITERATIONS,
                         verifier: verifier,
-                        role: String(verify.role || ''),
-                        accountId: String(verify.accountId || ''),
-                        previousAccountId: String(verify.previousAccountId || ''),
-                        credentialToken: String(verify.credentialToken || ''),
+                        role: v.role,
+                        accountId: v.accountId,
+                        previousAccountId: v.previousAccountId,
+                        credentialToken: v.credentialToken,
                         enrolledAt: verifiedAt,
                         lastVerifiedAt: verifiedAt,
                         expiresAt: verifiedAt + VALIDITY_MS,
@@ -477,14 +502,15 @@
         },
 
         renewFromServer: function (verify) {
-            if (!verify || verify.ok !== true || !verify.accountId) {
+            var v = normalizeVerify(verify);
+            if (!v.ok || !v.accountId) {
                 return Promise.resolve({ ok: false });
             }
 
             return getAllRecords().then(function (records) {
                 var record = null;
                 records.forEach(function (candidate) {
-                    if (accountMatches(candidate, verify)) {
+                    if (accountMatches(candidate, v)) {
                         record = candidate;
                     }
                 });
@@ -495,8 +521,8 @@
 
                 if (
                     record.credentialToken &&
-                    verify.credentialToken &&
-                    record.credentialToken !== verify.credentialToken
+                    v.credentialToken &&
+                    record.credentialToken !== v.credentialToken
                 ) {
                     return deleteRecord(record.usernameKey).then(function () {
                         if (sessionKey() === record.usernameKey) {
@@ -507,11 +533,11 @@
                     });
                 }
 
-                var verifiedAt = serverTime(verify);
-                record.role = String(verify.role || record.role || '');
-                record.accountId = String(verify.accountId || '');
-                record.previousAccountId = String(verify.previousAccountId || '');
-                record.credentialToken = String(verify.credentialToken || record.credentialToken || '');
+                var verifiedAt = serverTime(v);
+                record.role = v.role || record.role || '';
+                record.accountId = v.accountId;
+                record.previousAccountId = v.previousAccountId;
+                record.credentialToken = v.credentialToken || record.credentialToken || '';
                 record.lastVerifiedAt = verifiedAt;
                 record.expiresAt = verifiedAt + VALIDITY_MS;
                 record.failedAttempts = 0;
@@ -529,6 +555,7 @@
         },
 
         validateServer: function (verify) {
+            var v = normalizeVerify(verify);
             return api.current().then(function (identity) {
                 // A plain online session without local enrollment keeps the
                 // existing queue behavior. An unlocked local identity adds an
@@ -536,21 +563,21 @@
                 if (!identity) {
                     return { ok: true, enforced: false };
                 }
-                if (!verify || verify.ok !== true) {
+                if (!v.ok) {
                     return {
                         ok: false,
                         enforced: true,
                         message: 'Unable to verify your session. Nothing was sent.'
                     };
                 }
-                if (!accountMatches(identity, verify)) {
+                if (!accountMatches(identity, v)) {
                     return {
                         ok: false,
                         enforced: true,
                         message: 'Sign in with the account saved on this device.'
                     };
                 }
-                if (verify.role && identity.role && verify.role !== identity.role) {
+                if (v.role && identity.role && v.role !== identity.role) {
                     return {
                         ok: false,
                         enforced: true,
@@ -559,10 +586,10 @@
                 }
                 if (
                     identity.credentialToken &&
-                    verify.credentialToken &&
-                    identity.credentialToken !== verify.credentialToken
+                    v.credentialToken &&
+                    identity.credentialToken !== v.credentialToken
                 ) {
-                    return api.renewFromServer(verify).then(function () {
+                    return api.renewFromServer(v).then(function () {
                         return {
                             ok: false,
                             enforced: true,
@@ -571,7 +598,7 @@
                     });
                 }
 
-                return api.renewFromServer(verify).then(function () {
+                return api.renewFromServer(v).then(function () {
                     return { ok: true, enforced: true };
                 });
             }).catch(function () {
