@@ -51,6 +51,12 @@
     }
 
     function hasInternet(options) {
+        // Avoid noisy browser network errors when the device is clearly offline.
+        // navigator.onLine can be false-positive for LAN-only, but a false value
+        // reliably means no network/internet connectivity.
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            return Promise.resolve(false);
+        }
         return Promise.all(INTERNET_PROBES.map(function (url) {
             return probe(url, options);
         })).then(function (results) {
