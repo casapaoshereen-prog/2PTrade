@@ -2,10 +2,12 @@
 // asset URLs from that scope. This works at a domain root (Render), in a
 // subfolder (Laragon /2ptrade1/), and behind a tunnel.
 const APP_BASE = new URL(self.registration.scope || self.location.href).pathname;
-const CACHE_NAME = '2ptrade-pwa-v27';
+const CACHE_NAME = '2ptrade-pwa-v28';
 const APP_PREFIX = '2ptrade-';
 
 const LOGIN_URL = APP_BASE + 'login.php';
+const ROOT_URL = APP_BASE;
+const INDEX_URL = APP_BASE + 'index.php';
 
 // The two landing pages open the saved offline view when the network is down.
 // This never replays authenticated HTML; the shell still requires local
@@ -200,7 +202,14 @@ async function offlineFallback(cache, request) {
 
     // Static login shell: same look as login.php, but no PHP session, CSRF
     // token, or authenticated HTML is ever cached or replayed.
-    if (pathname === LOGIN_URL) {
+    // The root URL normally redirects to login.php. During a Render cold start
+    // that redirect can fail, so serve the same safe shell instead of a bare
+    // "unavailable" message.
+    if (
+        pathname === LOGIN_URL ||
+        pathname === ROOT_URL ||
+        pathname === INDEX_URL
+    ) {
         const loginShell = await cache.match(
             new Request(APP_BASE + 'offline/login.html', { cache: 'no-store' })
         );
