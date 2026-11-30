@@ -365,7 +365,7 @@ $customerName = $_SESSION["name"] ?? "Customer";
                             </div>
 
                             <time class="text-xs text-gray-500 sm:text-sm">
-                                <?= htmlspecialchars($msg["created_at"]) ?>
+                                <?= htmlspecialchars(date("M d, Y h:i A", strtotime((string) ($msg["created_at"] ?? ''))), ENT_QUOTES, "UTF-8") ?>
                             </time>
                         </div>
 
