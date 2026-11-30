@@ -2,7 +2,7 @@
 // asset URLs from that scope. This works at a domain root (Render), in a
 // subfolder (Laragon /2ptrade1/), and behind a tunnel.
 const APP_BASE = new URL(self.registration.scope || self.location.href).pathname;
-const CACHE_NAME = '2ptrade-pwa-v35';
+const CACHE_NAME = '2ptrade-pwa-v36';
 const APP_PREFIX = '2ptrade-';
 
 // Private pages live in their own cache so normal cache-version cleanup never
@@ -12,6 +12,7 @@ const PRIVATE_CACHE = 'pt-private-pages-v1';
 const PRIVATE_PREFIX = APP_BASE + '__pt_private_pages/';
 const ACTIVE_URL = APP_BASE + '__pt_private_active.json';
 const MAX_PRIVATE_PAGES_PER_ACCOUNT = 30;
+const OFFLINE_UNAVAILABLE_MESSAGE = 'Kailangan ng internet para ma-save ang changes. Please reconnect and try again.';
 
 const LOGIN_URL = APP_BASE + 'login.php';
 const REGISTER_URL = APP_BASE + 'register.php';
@@ -46,8 +47,6 @@ const CORE_ASSETS = [
     APP_BASE + 'js/offline-ui.js',
     APP_BASE + 'js/push.js',
     APP_BASE + 'js/offline-prefetch.js',
-    APP_BASE + 'js/offline-identity.js',
-    APP_BASE + 'js/offline-app.js',
     APP_BASE + 'js/offline-guard.js',
     APP_BASE + 'js/online-recovery.js',
     APP_BASE + 'offline/login.html',
@@ -72,8 +71,6 @@ const STATIC_ASSETS = [
     APP_BASE + 'js/offline-ui.js',
     APP_BASE + 'js/push.js',
     APP_BASE + 'js/offline-prefetch.js',
-    APP_BASE + 'js/offline-identity.js',
-    APP_BASE + 'js/offline-app.js',
     APP_BASE + 'js/offline-guard.js',
     APP_BASE + 'js/online-recovery.js',
     APP_BASE + 'offline/login.html',
@@ -269,9 +266,9 @@ async function writeActiveAccount(accountId, previousAccountId, role, authInfo) 
     }
 
     const info = authInfo || {};
-    const authMode = info.mode === 'unlock' ? 'unlock' : 'session';
-    const unlockExpiresAt = authMode === 'unlock' ? Number(info.unlockExpiresAt) || 0 : 0;
-    if (authMode === 'unlock' && !(unlockExpiresAt > Date.now())) {
+    const authMode = info.mode === 'session' ? 'session' : '';
+    const sessionToken = authMode === 'session' ? String(info.sessionToken || '') : '';
+    if (authMode !== 'session' || !sessionToken) {
         return null;
     }
 
@@ -279,8 +276,8 @@ async function writeActiveAccount(accountId, previousAccountId, role, authInfo) 
         accountId: normalizedAccountId,
         previousAccountId: String(previousAccountId || ''),
         role: normalizedRole,
-        authMode: authMode,
-        unlockExpiresAt: unlockExpiresAt,
+        authMode: 'session',
+        sessionToken: sessionToken,
         savedAt: Date.now()
     };
 
@@ -297,14 +294,19 @@ async function clearActiveAccount() {
     await cache.delete(new Request(ACTIVE_URL, { cache: 'no-store' }));
 }
 
-function validUnlockGrant(active) {
+function validSessionGrant(active) {
     return !!(
         active &&
-        active.authMode === 'unlock' &&
+        active.authMode === 'session' &&
         active.accountId &&
         (active.role === 'owner' || active.role === 'customer') &&
-        Number(active.unlockExpiresAt) > Date.now()
+        typeof active.sessionToken === 'string' &&
+        active.sessionToken !== ''
     );
+}
+
+function hasActiveSessionRecord(active) {
+    return validSessionGrant(active);
 }
 
 async function prunePrivatePages(cache, accountId) {
@@ -369,7 +371,9 @@ function injectPrivateGate(html, accountId, role) {
         'window.PT_PRIVATE_PAGE_ACCOUNT=' + JSON.stringify(String(accountId || '')) + ';' +
         'window.PT_PRIVATE_PAGE_ROLE=' + JSON.stringify(String(role || '')) + ';' +
         'document.documentElement.classList.add("pt-offline-pending");' +
-        'function ptDenyPrivate(){try{window.location.replace(new URL("offline/login.html",window.PT_APP_BASE||document.baseURI).href);}catch(e){}}' +
+        'function ptClearSession(){try{sessionStorage.removeItem("pt_pwa_session_token");sessionStorage.removeItem("pt_pwa_session_account");sessionStorage.removeItem("pt_pwa_session_role");}catch(e){}' +
+        'try{if(window.PTPrivatePages&&window.PTPrivatePages.clearActive){window.PTPrivatePages.clearActive();}}catch(e){}}' +
+        'function ptDenyPrivate(){ptClearSession();try{window.location.replace(new URL("offline/login.html",window.PT_APP_BASE||document.baseURI).href);}catch(e){}}' +
         'function ptAuthorizePrivate(){' +
         'var bridge=window.PTPrivatePages;' +
         'if(!bridge||typeof bridge.verifyPrivateAccess!=="function"){' +
@@ -377,7 +381,8 @@ function injectPrivateGate(html, accountId, role) {
         'if(window.__ptPrivateAuthTries<100){setTimeout(ptAuthorizePrivate,50);}else{ptDenyPrivate();}' +
         'return;' +
         '}' +
-        'bridge.verifyPrivateAccess(window.PT_PRIVATE_PAGE_ACCOUNT,window.PT_PRIVATE_PAGE_ROLE).then(function(result){' +
+        'var sessionToken="";try{sessionToken=sessionStorage.getItem("pt_pwa_session_token")||"";}catch(e){}' +
+        'bridge.verifyPrivateAccess(window.PT_PRIVATE_PAGE_ACCOUNT,window.PT_PRIVATE_PAGE_ROLE,sessionToken).then(function(result){' +
         'if(result&&result.ok===true&&result.accountId===window.PT_PRIVATE_PAGE_ACCOUNT&&result.role===window.PT_PRIVATE_PAGE_ROLE){' +
         'window.PT_PRIVATE_OFFLINE_AUTHORIZED=true;' +
         'document.documentElement.classList.remove("pt-offline-pending");' +
@@ -396,9 +401,9 @@ function injectPrivateGate(html, accountId, role) {
 async function privatePageFallback(request) {
     const active = await readActiveAccount();
 
-    // A live PHP session pointer is not permission to read a cached page
-    // offline. Only a fresh, unexpired offline unlock grant is accepted.
-    if (!validUnlockGrant(active)) return null;
+    // Only the current active PWA session may view cached private pages.
+    // The injected gate performs the sessionStorage possession proof before reveal.
+    if (!hasActiveSessionRecord(active)) return null;
 
     const cache = await caches.open(PRIVATE_CACHE);
     const response = await cache.match(privateRequest(active.accountId, request.url));
@@ -463,8 +468,7 @@ self.addEventListener('message', (event) => {
                 ok: true,
                 accountId: record.accountId,
                 role: record.role,
-                authMode: record.authMode,
-                unlockExpiresAt: record.unlockExpiresAt
+                authMode: record.authMode
             } : { ok: false }),
             () => replyToMessage(event, { ok: false })
         ));
@@ -476,11 +480,17 @@ self.addEventListener('message', (event) => {
             const active = await readActiveAccount();
             const accountId = String(data.accountId || '');
             const role = String(data.role || '');
+            const sessionToken = String(data.sessionToken || '');
             const ok = !!(
-                validUnlockGrant(active) &&
+                validSessionGrant(active) &&
                 active.accountId === accountId &&
-                active.role === role
+                active.role === role &&
+                sessionToken &&
+                active.sessionToken === sessionToken
             );
+            // Fail closed for this request only. Do not clear the shared active
+            // session record on mismatch: sessionStorage tokens are per-tab, and a
+            // stale/missing token in another tab must not invalidate a valid tab.
             replyToMessage(event, { ok: ok, accountId: accountId, role: role });
         })());
         return;
@@ -555,7 +565,7 @@ async function offlineFallback(cache, request, options) {
         // A cached private page exists but authorization failed, or the server
         // returned 5xx. Fail closed instead of degrading to the shared shell.
         if (await privatePageExists(request.url)) {
-            return new Response('2PTrade is offline. Connect to the internet and try again.', {
+            return new Response(OFFLINE_UNAVAILABLE_MESSAGE, {
                 status: 503,
                 headers: { 'Content-Type': 'text/plain; charset=utf-8' }
             });
@@ -579,9 +589,22 @@ async function offlineFallback(cache, request, options) {
     }
 
     // Never replay cached authenticated HTML or a cached login form with a
-    // stale CSRF token. All other protected pages fail closed while offline.
+    // stale CSRF token. Login/register get the static unavailable page.
+    if (pathname === LOGIN_URL || pathname === REGISTER_URL) {
+        const offlineLogin = await cache.match(
+            new Request(APP_BASE + 'offline/login.html', { cache: 'no-store' })
+        );
+        if (offlineLogin) {
+            return new Response(await offlineLogin.text(), {
+                status: 503,
+                headers: { 'Content-Type': 'text/html; charset=utf-8' }
+            });
+        }
+    }
+
+    // All other protected pages fail closed while offline.
     if (isProtectedPage(pathname)) {
-        return new Response('2PTrade is offline. Connect to the internet and try again.', {
+        return new Response(OFFLINE_UNAVAILABLE_MESSAGE, {
             status: 503,
             headers: { 'Content-Type': 'text/plain; charset=utf-8' }
         });
@@ -674,7 +697,9 @@ self.addEventListener('fetch', (event) => {
                             stripCsrfTokens(html),
                             role
                         );
-                        await writeActiveAccount(accountId, previousAccountId, role);
+                        // Active session registration is done by the live page with a
+                        // sessionStorage token. The SW must not create a session grant
+                        // from HTML alone.
                     } else if (!isProtectedPage(pathname)) {
                         // No login/register page is cached here: their CSRF
                         // tokens must never be replayed offline.

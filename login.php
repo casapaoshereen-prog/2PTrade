@@ -282,6 +282,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
 
         const loginForm = document.getElementById("loginForm");
         const loginButton = document.getElementById("loginButton");
+        const OFFLINE_UNAVAILABLE_MESSAGE = 'Kailangan ng internet para ma-save ang changes. Please reconnect and try again.';
 
         function ptOfflineNotice(text) {
             let notice = document.getElementById("ptOfflineNotice");
@@ -294,15 +295,10 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
             notice.textContent = text;
         }
 
-        // Online login stays exactly as before. Offline never fakes a login:
-        // there is no PHP session to create, and a cached page must not be
-        // used as proof that the user is signed in.
+        // Normal online PHP login only. No separate offline login/credential system.
         let submitted = false;
 
         loginForm.addEventListener("submit", function (event) {
-            // Once a login starts, absorb every later submit activation. A
-            // native POST here would reuse the token that the first successful
-            // login rotates, producing the stale-session flash on a second tab.
             if (submitted) {
                 event.preventDefault();
                 return;
@@ -314,169 +310,43 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
             loginButton.disabled = true;
             loginButton.textContent = "Signing in...";
 
-            function waitForOfflineIdentity(timeoutMs) {
-                if (window.PTOfflineIdentity) {
-                    return Promise.resolve(window.PTOfflineIdentity);
-                }
-                return new Promise(function (resolve) {
-                    var started = Date.now();
-                    var timer = setInterval(function () {
-                        if (window.PTOfflineIdentity) {
-                            clearInterval(timer);
-                            resolve(window.PTOfflineIdentity);
-                            return;
-                        }
-                        if (Date.now() - started >= timeoutMs) {
-                            clearInterval(timer);
-                            resolve(null);
-                        }
-                    }, 50);
-                });
-            }
-
             function appUrl(path) {
                 var base = window.PT_APP_BASE || new URL("./", document.baseURI).href;
                 return new URL(path, base).href;
             }
 
-            function enrollOfflineAfterLogin(username, passwordValue, csrfToken) {
-                return waitForOfflineIdentity(2500).then(function (identityApi) {
-                    if (!identityApi || typeof identityApi.enroll !== 'function') {
-                        return false;
-                    }
-
-                    return fetch(appUrl('api/offline-state.php'), {
-                        method: 'POST',
-                        credentials: 'same-origin',
-                        cache: 'no-store',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'Accept': 'application/json',
-                            'X-Requested-With': 'XMLHttpRequest'
-                        },
-                        body: JSON.stringify({
-                            csrf_token: csrfToken || '',
-                            username: username,
-                            password: passwordValue
-                        })
-                    }).then(function (response) {
-                        return response.json().catch(function () { return {}; }).then(function (data) {
-                            if (!response.ok || !data || data.ok !== true || data.verified !== true) {
-                                return false;
-                            }
-                            return identityApi.enroll(username, passwordValue, data)
-                                .then(function () { return true; })
-                                .catch(function () { return false; });
-                        });
-                    }).catch(function () {
-                        return false;
-                    });
-                });
-            }
-
             window.PTOnline.resolve().then(function (online) {
-                var username = (document.getElementById("username").value || "");
-                var passwordValue = (document.getElementById("password").value || "");
-
-                if (online) {
-                    var formData = new FormData(loginForm);
-                    return fetch(loginForm.action || 'login.php', {
-                        method: 'POST',
-                        credentials: 'same-origin',
-                        cache: 'no-store',
-                        headers: {
-                            'Accept': 'application/json',
-                            'X-Requested-With': 'XMLHttpRequest'
-                        },
-                        body: formData
-                    }).then(function (response) {
-                        return response.json().catch(function () { return {}; }).then(function (data) {
-                            return { response: response, data: data || {} };
-                        });
-                    }).then(function (result) {
-                        var response = result.response;
-                        var data = result.data;
-
-                        if (!response.ok || !data.ok) {
-                            if (data.csrf_token) {
-                                var tokenInput = loginForm.querySelector('input[name="csrf_token"]');
-                                if (tokenInput) tokenInput.value = data.csrf_token;
-                            }
-                            throw new Error(data.error || 'Unable to log in right now. Please try again.');
-                        }
-
-                        return enrollOfflineAfterLogin(username, passwordValue, data.csrf_token)
-                            .catch(function () { return false; })
-                            .then(function () {
-                                location.replace(appUrl(data.redirect || 'login.php'));
-                            });
-                    });
+                if (!online) {
+                    throw new Error(OFFLINE_UNAVAILABLE_MESSAGE);
                 }
 
-                return waitForOfflineIdentity(2500).then(function (identityApi) {
-                    if (!identityApi || typeof identityApi.unlock !== 'function') {
-                        throw new Error(
-                            "Offline sign-in is not available right now. Reconnect and sign in online again."
-                        );
+                var formData = new FormData(loginForm);
+                return fetch(loginForm.action || 'login.php', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    cache: 'no-store',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: formData
+                }).then(function (response) {
+                    return response.json().catch(function () { return {}; }).then(function (data) {
+                        return { response: response, data: data || {} };
+                    });
+                }).then(function (result) {
+                    var response = result.response;
+                    var data = result.data;
+
+                    if (!response.ok || !data.ok) {
+                        if (data.csrf_token) {
+                            var tokenInput = loginForm.querySelector('input[name="csrf_token"]');
+                            if (tokenInput) tokenInput.value = data.csrf_token;
+                        }
+                        throw new Error(data.error || 'Unable to log in right now. Please try again.');
                     }
 
-                    return identityApi.unlock(username, passwordValue).then(function (identity) {
-                        window.PT_OFFLINE_ACCOUNT_ID = identity.accountId;
-                        window.PT_OFFLINE_ACCOUNT_ID_PREVIOUS = identity.previousAccountId || "";
-                        window.PT_USER_ROLE = identity.role;
-
-                        var unlockExpiresAt = Number(identity.expiresAt) || 0;
-                        if (!(unlockExpiresAt > Date.now())) {
-                            throw new Error(
-                                "Offline access expired. Reconnect and sign in online again."
-                            );
-                        }
-
-                        var homePath = identity.role === 'owner'
-                            ? 'owner/dashboard.php'
-                            : 'customer/home.php';
-                        var bridge = window.PTPrivatePages;
-                        var active = bridge && bridge.setActive
-                            ? bridge.setActive(
-                                identity.accountId,
-                                identity.previousAccountId || '',
-                                identity.role,
-                                { mode: "unlock", unlockExpiresAt: unlockExpiresAt }
-                              ).catch(function () { return { ok: false }; })
-                            : Promise.resolve({ ok: false });
-                        var cached = bridge && bridge.hasPage
-                            ? bridge.hasPage(identity.accountId, homePath)
-                            : Promise.resolve(false);
-
-                        return Promise.all([active, cached]).then(function (results) {
-                            var ack = results[0];
-                            var ackValid = ack && ack.ok === true &&
-                                ack.accountId === identity.accountId &&
-                                ack.role === identity.role &&
-                                ack.authMode === "unlock" &&
-                                Number(ack.unlockExpiresAt) > Date.now();
-
-                            if (!ackValid) {
-                                throw new Error(
-                                    "Offline access could not be confirmed. Please try again."
-                                );
-                            }
-
-                            // Both the confirmed unlock and a cached page are
-                            // required before navigating to the cached PHP UI.
-                            if (results[1]) {
-                                location.replace(appUrl(homePath));
-                                return;
-                            }
-
-                            var target = new URL(appUrl('offline/app.html'));
-                            target.searchParams.set(
-                                'view',
-                                identity.role === 'owner' ? 'owner/dashboard' : 'customer/home'
-                            );
-                            location.replace(target.href);
-                        });
-                    });
+                    location.replace(appUrl(data.redirect || 'login.php'));
                 });
             }).catch(function (error) {
                 submitted = false;
@@ -484,7 +354,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
                 loginButton.textContent = "Log In";
                 ptOfflineNotice(
                     (error && error.message) ||
-                    "Offline sign-in is not available. Reconnect and sign in online again."
+                    'Unable to log in right now. Please try again.'
                 );
             });
         });

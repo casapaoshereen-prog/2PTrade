@@ -37,7 +37,6 @@
 <script src="<?= e(app_url('js/pwa-register.js')) ?>" defer></script>
 <script src="<?= e(app_url('js/connectivity.js')) ?>" defer></script>
 <script src="<?= e(app_url('js/offline-state.js')) ?>" defer></script>
-<script src="<?= e(app_url('js/offline-identity.js')) ?>" defer></script>
 <script src="<?= e(app_url('js/offline-queue.js')) ?>" defer></script>
 <script src="<?= e(app_url('js/sync-refresh.js')) ?>" defer></script>
 <script src="<?= e(app_url('js/offline-cart.js')) ?>" defer></script>
@@ -48,8 +47,60 @@
 <script src="<?= e(app_url('js/offline-prefetch.js')) ?>" defer></script>
 <script>
     (function () {
+        var SESSION_TOKEN_KEY = 'pt_pwa_session_token';
+        var SESSION_ACCOUNT_KEY = 'pt_pwa_session_account';
+        var SESSION_ROLE_KEY = 'pt_pwa_session_role';
+
+        function randomToken() {
+            try {
+                if (window.crypto && window.crypto.getRandomValues) {
+                    var bytes = new Uint8Array(16);
+                    window.crypto.getRandomValues(bytes);
+                    var out = '';
+                    for (var i = 0; i < bytes.length; i += 1) {
+                        out += ('0' + bytes[i].toString(16)).slice(-2);
+                    }
+                    return out;
+                }
+            } catch (e) {}
+            return String(Date.now()) + '-' + Math.random().toString(16).slice(2);
+        }
+
+        function clearSessionToken() {
+            try {
+                sessionStorage.removeItem(SESSION_TOKEN_KEY);
+                sessionStorage.removeItem(SESSION_ACCOUNT_KEY);
+                sessionStorage.removeItem(SESSION_ROLE_KEY);
+            } catch (e) {}
+        }
+
+        function ensureSessionToken(accountId, role) {
+            try {
+                var token = sessionStorage.getItem(SESSION_TOKEN_KEY) || '';
+                var storedAccount = sessionStorage.getItem(SESSION_ACCOUNT_KEY) || '';
+                var storedRole = sessionStorage.getItem(SESSION_ROLE_KEY) || '';
+                if (!token || storedAccount !== accountId || storedRole !== role) {
+                    token = randomToken();
+                    sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+                    sessionStorage.setItem(SESSION_ACCOUNT_KEY, accountId);
+                    sessionStorage.setItem(SESSION_ROLE_KEY, role);
+                }
+                return token;
+            } catch (e) {
+                return randomToken();
+            }
+        }
+
+        window.PTPwaSession = {
+            tokenKey: SESSION_TOKEN_KEY,
+            getToken: function () {
+                try { return sessionStorage.getItem(SESSION_TOKEN_KEY) || ''; } catch (e) { return ''; }
+            },
+            clear: clearSessionToken
+        };
+
         function postActiveAccount() {
-            // Cached offline pages have no live session and must not change the
+            // Cached offline pages have no live PHP session and must not change the
             // active-account pointer.
             if (window.PT_PRIVATE_OFFLINE_PAGE === true) return;
             if (!window.PTPrivatePages) return;
@@ -60,6 +111,7 @@
             // A missing PHP session must revoke any previously active account,
             // including after direct logout, expired sessions and public pages.
             if (!accountId || (role !== 'owner' && role !== 'customer')) {
+                clearSessionToken();
                 if (typeof window.PTPrivatePages.clearActive === 'function') {
                     window.PTPrivatePages.clearActive().catch(function () {});
                 }
@@ -67,13 +119,14 @@
             }
 
             if (typeof window.PTPrivatePages.setActive === 'function') {
-                // A live page only proves the current PHP session. It does not
-                // authorize offline cached pages; those need an explicit unlock.
+                var sessionToken = ensureSessionToken(accountId, role);
+                // Active PWA session only: sessionStorage token is a possession
+                // proof checked by the SW gate, not a server authentication token.
                 window.PTPrivatePages.setActive(
                     accountId,
                     window.PT_OFFLINE_ACCOUNT_ID_PREVIOUS || '',
                     role,
-                    { mode: 'session' }
+                    { mode: 'session', sessionToken: sessionToken }
                 ).catch(function () {});
             }
         }

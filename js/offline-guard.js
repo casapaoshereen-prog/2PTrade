@@ -116,11 +116,31 @@
         return error;
     }
 
+    function clearPwaSessionToken() {
+        try {
+            if (window.PTPwaSession && typeof window.PTPwaSession.clear === 'function') {
+                window.PTPwaSession.clear();
+                return;
+            }
+        } catch (e) {}
+        try {
+            sessionStorage.removeItem('pt_pwa_session_token');
+            sessionStorage.removeItem('pt_pwa_session_account');
+            sessionStorage.removeItem('pt_pwa_session_role');
+        } catch (e) {}
+    }
+
     function lockLocalAccess() {
         var tasks = [];
+        var accountId = window.PT_OFFLINE_ACCOUNT_ID || '';
+
+        clearPwaSessionToken();
 
         if (window.PTPrivatePages && typeof window.PTPrivatePages.clearActive === 'function') {
             tasks.push(window.PTPrivatePages.clearActive().catch(function () { return { ok: false }; }));
+        }
+        if (window.PTPrivatePages && accountId && typeof window.PTPrivatePages.removeAccount === 'function') {
+            tasks.push(window.PTPrivatePages.removeAccount(accountId).catch(function () { return { ok: false }; }));
         }
         if (window.PTOfflineIdentity && typeof window.PTOfflineIdentity.lock === 'function') {
             tasks.push(window.PTOfflineIdentity.lock().catch(function () { return { ok: false }; }));
@@ -288,7 +308,7 @@
         lockLocalAccess().then(function () {
             if (!onlineNow()) {
                 notice('You are offline. Offline access is locked on this device.');
-                location.replace(appUrl('offline/login.html'));
+                location.replace(appUrl('login.php'));
                 return;
             }
 

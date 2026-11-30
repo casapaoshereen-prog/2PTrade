@@ -110,39 +110,40 @@
     function render() {
         build();
 
-        // Do not show "Offline" before the first real check finishes. A slow
-        // cold start made the pill appear even when the app was online.
-        var hasPending = state.count > 0 || state.syncing;
-        var visible = hasPending || (state.checked && !state.online);
-
+        var hasPending = state.count > 0;
+        var visible = true;
         pill.style.display = visible ? 'flex' : 'none';
-        if (!visible) {
-            panel.style.display = 'none';
-            return;
-        }
 
         var color = '#008f65';
-        var text = 'Waiting to sync';
+        var text = 'Online';
 
         if (!state.checked) {
-            color = '#008f65';
-            text = 'Waiting to sync';
+            color = '#6b7280';
+            text = 'Checking…';
         } else if (!state.online) {
             color = '#b45309';
-            text = 'Offline';
+            text = hasPending ? 'Offline · Pending' : 'Offline';
         } else if (state.syncing) {
             color = '#2563eb';
-            text = 'Syncing…';
+            text = hasPending ? 'Online · Syncing…' : 'Online · Syncing…';
         } else if (state.failed > 0) {
             color = '#dc2626';
-            text = 'Needs attention';
+            text = 'Online · Needs attention';
         } else if (state.authBlocked > 0) {
             color = '#b45309';
-            text = 'Sign in to sync';
+            text = 'Online · Sign in to sync';
+        } else if (hasPending) {
+            color = '#008f65';
+            text = 'Online · Pending';
         }
 
         dot.style.background = color;
         label.textContent = text;
+        pill.setAttribute('aria-label', 'Connection status: ' + text);
+
+        if (!hasPending && state.online) {
+            panel.style.display = 'none';
+        }
     }
 
     function kindLabel(kind) {

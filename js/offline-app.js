@@ -913,45 +913,14 @@
     }
 
     function initApp() {
-        ready(function () {
-            if (!window.PTOfflineIdentity) {
-                location.replace(appUrl('offline/login.html'));
-                return;
-            }
-
-            window.PTOfflineIdentity.current().then(function (identity) {
-                if (!identity || !identity.accountId || !identity.role) {
-                    location.replace(appUrl('offline/login.html'));
-                    return;
-                }
-
-                activeIdentity = identity;
-                window.PT_OFFLINE_ACCOUNT_ID = identity.accountId;
-                window.PT_OFFLINE_ACCOUNT_ID_PREVIOUS = identity.previousAccountId || '';
-                window.PT_USER_ROLE = identity.role;
-
-                setupShell(identity);
-
-                function draw() {
-                    loadData(identity).then(function (data) {
-                        renderPage(currentView(identity.role), identity, data);
-                    }).catch(function () {
-                        renderPage(currentView(identity.role), identity, {
-                            snapshot: null,
-                            catalog: []
-                        });
-                    });
-                }
-
-                draw();
-            });
-        });
+        // Simple offline mode: no separate offline login/unlock shell.
+        location.replace(appUrl('offline/login.html'));
     }
 
     var page = document.body ? document.body.getAttribute('data-offline-page') : '';
-    if (page === 'login') {
-        initLogin();
-    } else if (page === 'app') {
-        initApp();
+    if (page === 'login' || page === 'app') {
+        ready(function () {
+            location.replace(appUrl('offline/login.html'));
+        });
     }
 }());

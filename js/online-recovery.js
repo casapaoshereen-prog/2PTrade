@@ -163,6 +163,15 @@
     }
 
     function goLogin() {
+        try {
+            if (window.PTPwaSession && typeof window.PTPwaSession.clear === 'function') {
+                window.PTPwaSession.clear();
+            } else {
+                sessionStorage.removeItem('pt_pwa_session_token');
+                sessionStorage.removeItem('pt_pwa_session_account');
+                sessionStorage.removeItem('pt_pwa_session_role');
+            }
+        } catch (e) {}
         if (window.PTPrivatePages && typeof window.PTPrivatePages.clearActive === 'function') {
             window.PTPrivatePages.clearActive().catch(function () { return false; });
         }
@@ -192,13 +201,28 @@
             }
 
             return window.PTOnline.resolve().then(function (online) {
-                if (!online) throw authError('Unable to reach the server.');
+                if (!online) {
+                    var uncertain = new Error('Connectivity uncertain.');
+                    uncertain.ptUncertain = true;
+                    throw uncertain;
+                }
                 if (!window.PTOfflineState || typeof window.PTOfflineState.verify !== 'function') {
-                    throw authError('Unable to verify your session.');
+                    var verifyUnavailable = new Error('Unable to verify your session.');
+                    verifyUnavailable.ptUncertain = true;
+                    throw verifyUnavailable;
                 }
                 return window.PTOfflineState.verify();
             }).then(function (verify) {
-                if (!verify || verify.ok !== true || !verify.accountId || !verify.role) {
+                if (!verify || verify.ok !== true) {
+                    if (verify && verify.authRequired) {
+                        throw authError('Session expired. Please log in again.');
+                    }
+                    var uncertainVerify = new Error('Unable to verify your session.');
+                    uncertainVerify.ptUncertain = true;
+                    throw uncertainVerify;
+                }
+
+                if (!verify.accountId || !verify.role) {
                     throw authError('Session expired. Please log in again.');
                 }
 
@@ -206,8 +230,12 @@
                     var allowed = [expected.accountId, expected.previousAccountId]
                         .filter(function (id) { return !!id; });
 
+                    if (!expected.role || !expected.accountId) {
+                        // No local identity to compare; trust the verified server session.
+                        return flushQueue();
+                    }
+
                     if (
-                        !expected.role ||
                         allowed.indexOf(String(verify.accountId)) === -1 ||
                         String(verify.role) !== String(expected.role)
                     ) {
@@ -224,8 +252,11 @@
         }).catch(function (error) {
             if (error && error.ptAuth) {
                 goLogin();
+            } else if (error && error.ptUncertain) {
+                // Fail closed: do not reveal private cached data as authenticated.
+                goLogin();
             } else {
-                say((error && error.message) || 'Unable to reconnect. Please try again.');
+                goLogin();
             }
             return false;
         }).then(function (result) {
