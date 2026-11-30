@@ -436,7 +436,7 @@
             var name = cleanUsername(username);
             var secret = cleanPassword(password);
             if (!name || !secret) {
-                return Promise.reject(new Error(authMessage()));
+                return Promise.reject(new Error('Enter your username and password.'));
             }
             if (!hasCrypto()) {
                 return Promise.reject(new Error('Offline access is not supported in this browser.'));
@@ -451,7 +451,9 @@
                     return derivation.then(function (candidate) {
                         if (!record) {
                             return delay(failureDelay(1)).then(function () {
-                                throw new Error(authMessage());
+                                throw new Error(
+                                    'No offline access found on this device for this account. Connect to the internet and sign in online once to enable offline access.'
+                                );
                             });
                         }
 
