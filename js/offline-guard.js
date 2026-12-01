@@ -307,8 +307,9 @@
     function handleLogout(form) {
         lockLocalAccess().then(function () {
             if (!onlineNow()) {
-                notice('You are offline. Offline access is locked on this device.');
-                location.replace(appUrl('login.php'));
+                // Stay offline: no PHP logout request, no mutation warning. The
+                // static login shell allows enrolled-account offline re-login.
+                location.replace(appUrl('offline/login.html'));
                 return;
             }
 
