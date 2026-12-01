@@ -2,7 +2,7 @@
 // asset URLs from that scope. This works at a domain root (Render), in a
 // subfolder (Laragon /2ptrade1/), and behind a tunnel.
 const APP_BASE = new URL(self.registration.scope || self.location.href).pathname;
-const CACHE_NAME = '2ptrade-pwa-v39';
+const CACHE_NAME = '2ptrade-pwa-v40';
 const APP_PREFIX = '2ptrade-';
 
 // Private pages live in their own cache so normal cache-version cleanup never
@@ -58,7 +58,29 @@ const CORE_ASSETS = [
     APP_BASE + 'pwa-icons/icon-512.png',
     APP_BASE + 'pwa-icons/icon-512-maskable.png',
     APP_BASE + 'uploads/logo-2ptrade.jpg',
-    APP_BASE + 'uploads/gcash-qr.png'
+    APP_BASE + 'uploads/gcash-qr.png',
+    APP_BASE + 'uploads/hamburger.png',
+    APP_BASE + 'uploads/home.png',
+    APP_BASE + 'uploads/dashboard.png',
+    APP_BASE + 'uploads/chicken.png',
+    APP_BASE + 'uploads/chickenside.png',
+    APP_BASE + 'uploads/pig.png',
+    APP_BASE + 'uploads/pork.png',
+    APP_BASE + 'uploads/cart.png',
+    APP_BASE + 'uploads/inventory.png',
+    APP_BASE + 'uploads/report.png',
+    APP_BASE + 'uploads/message.png',
+    APP_BASE + 'uploads/logout.png',
+    APP_BASE + 'uploads/chicken.jpg',
+    APP_BASE + 'uploads/pig.jpg',
+    APP_BASE + 'uploads/total sales.jpg',
+    APP_BASE + 'uploads/feed.jpg',
+    APP_BASE + 'uploads/affordable price.jpg',
+    APP_BASE + 'uploads/Fresh&Quality.png',
+    APP_BASE + 'uploads/trusted supplier.jpg',
+    APP_BASE + 'uploads/add.png',
+    APP_BASE + 'uploads/edit.png',
+    APP_BASE + 'uploads/delete.png'
 ];
 
 // Anything listed here can be served cache-first once it has been fetched.
@@ -113,10 +135,32 @@ self.addEventListener('install', (event) => {
     event.waitUntil((async () => {
         const cache = await caches.open(CACHE_NAME);
 
-        // A missing optional asset will not stop installation.
+        // Best-effort bulk precache. Critical shell assets are verified below.
         await Promise.allSettled(
             CORE_ASSETS.map(asset => cache.add(asset))
         );
+
+        // Critical offline shell must be present; a missing login shell causes
+        // "2PTrade is unavailable" (503) when offline. Retry individually.
+        const CRITICAL_SHELL = [
+            APP_BASE + 'offline/login.html',
+            APP_BASE + 'offline/app.html',
+            APP_BASE + 'manifest.json',
+            APP_BASE + 'js/offline-identity.js',
+            APP_BASE + 'js/pwa-register.js',
+            APP_BASE + 'js/connectivity.js'
+        ];
+        for (const asset of CRITICAL_SHELL) {
+            try {
+                const req = new Request(asset, { cache: 'no-store' });
+                const hit = await cache.match(req);
+                if (!hit) {
+                    await cache.add(req);
+                }
+            } catch (error) {
+                // Keep install resilient; runtime fallback below handles login shell.
+            }
+        }
 
         await self.skipWaiting();
     })());
@@ -583,9 +627,8 @@ async function offlineFallback(cache, request, options) {
         pathname === INDEX_URL ||
         pathname === APP_BASE + 'offline/login.html'
     ) {
-        const loginShell = await cache.match(
-            new Request(APP_BASE + 'offline/login.html', { cache: 'no-store' })
-        );
+        const loginShellReq = new Request(APP_BASE + 'offline/login.html', { cache: 'no-store' });
+        const loginShell = await cache.match(loginShellReq) || await caches.match(loginShellReq);
         if (loginShell) return loginShell;
     }
 
@@ -641,9 +684,8 @@ async function offlineFallback(cache, request, options) {
     // page with a stale CSRF token. Serve the static offline login shell (200)
     // so enrolled users can unlock locally; no PHP session/CSRF is exposed.
     if (pathname === LOGIN_URL || pathname === REGISTER_URL) {
-        const offlineLogin = await cache.match(
-            new Request(APP_BASE + 'offline/login.html', { cache: 'no-store' })
-        );
+        const offlineLoginReq = new Request(APP_BASE + 'offline/login.html', { cache: 'no-store' });
+        const offlineLogin = await cache.match(offlineLoginReq) || await caches.match(offlineLoginReq);
         if (offlineLogin) {
             return new Response(await offlineLogin.text(), {
                 status: 200,
