@@ -22,6 +22,23 @@
         }());
     </script>
 
+    <script>
+        (function () {
+            try {
+                var lang = 'en';
+                var saved = localStorage.getItem('pt_language');
+                if (saved === 'fil' || saved === 'en') {
+                    lang = saved;
+                } else {
+                    var match = /(?:^|;\s*)pt_language=(fil|en)(?:;|$)/.exec(document.cookie);
+                    if (match) lang = match[1];
+                }
+                document.documentElement.lang = lang;
+                document.documentElement.setAttribute('data-pt-lang', lang);
+            } catch (e) {}
+        }());
+    </script>
+
     <link rel="stylesheet" href="css/output.css">
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#008f65">
@@ -36,7 +53,7 @@
         <img src="uploads/logo-2ptrade.jpg" alt="2PTrade Logo" class="mx-auto h-24 w-24 rounded-2xl object-contain shadow-md">
         <h1 class="mt-4 text-2xl font-bold text-gray-900">2PTrade</h1>
         <p class="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
-            Kailangan ng internet para ma-save ang changes. Please reconnect and try again.
+            Internet is needed to save changes. Please reconnect and try again.
         </p>
         <p class="mt-4 text-sm text-gray-600">
             This page is not available offline in your current active session.
@@ -44,6 +61,7 @@
         <a href="login.php" class="mt-6 inline-block rounded-lg bg-green-700 px-5 py-3 font-semibold text-white">Go to Login</a>
     </main>
 
+    <script src="js/language.js" defer></script>
     <script src="js/pwa-register.js" defer></script>
     <script src="js/connectivity.js" defer></script>
     <script src="js/online-recovery.js" defer></script>

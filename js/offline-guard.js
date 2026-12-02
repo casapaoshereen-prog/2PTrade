@@ -8,8 +8,14 @@
 (function () {
     'use strict';
 
+    function tr(text) {
+        return window.PTLanguage && typeof window.PTLanguage.t === 'function'
+            ? window.PTLanguage.t(text)
+            : text;
+    }
+
     var OFFLINE_MESSAGE =
-        'Kailangan ng internet para ma-save ang changes. Please reconnect and try again.';
+        'Internet is needed to save changes. Please reconnect and try again.';
 
     var noticeNode = null;
     var noticeTimer = null;
@@ -59,7 +65,7 @@
         if (confirmPending(form)) return false;
 
         if (!onlineNow()) {
-            notice(OFFLINE_MESSAGE);
+            notice(tr(OFFLINE_MESSAGE));
             return false;
         }
 
@@ -72,10 +78,13 @@
     }
 
     window.PTOfflineGuard = {
-        OFFLINE_MESSAGE: OFFLINE_MESSAGE,
         notice: notice,
         submit: guardedProgrammaticSubmit
     };
+    Object.defineProperty(window.PTOfflineGuard, 'OFFLINE_MESSAGE', {
+        get: function () { return tr(OFFLINE_MESSAGE); },
+        enumerable: true
+    });
 
     function isLoginForm(form) {
         return form.id === 'loginForm' || form.id === 'offlineLoginForm';
@@ -105,13 +114,13 @@
     }
 
     function offlineError() {
-        var error = new Error(OFFLINE_MESSAGE);
+        var error = new Error(tr(OFFLINE_MESSAGE));
         error.ptOffline = true;
         return error;
     }
 
     function authError(message) {
-        var error = new Error(message || 'Session expired. Please log in again.');
+        var error = new Error(tr(message || 'Session expired. Please log in again.'));
         error.ptAuth = true;
         return error;
     }
@@ -180,7 +189,7 @@
                 window.PTOnlineRecovery.recover();
             }
             var reconnectError = new Error(
-                'Reconnecting to the server. Please try again in a moment.'
+                tr('Reconnecting to the server. Please try again in a moment.')
             );
             reconnectError.ptReconnect = true;
             return Promise.reject(reconnectError);
@@ -193,13 +202,13 @@
         return window.PTOnline.resolve().then(function (online) {
             if (!online) throw offlineError();
             if (!window.PTOfflineState || typeof window.PTOfflineState.verify !== 'function') {
-                throw authError('Unable to verify your session. Nothing was saved.');
+                throw authError(tr('Unable to verify your session. Nothing was saved.'));
             }
             return window.PTOfflineState.verify();
         }).then(function (verify) {
             if (!verify || verify.ok !== true || !verify.csrfToken) {
                 throw authError(
-                    (verify && verify.message) || 'Session expired. Please log in again.'
+                    tr((verify && verify.message) || 'Session expired. Please log in again.')
                 );
             }
 
@@ -210,7 +219,7 @@
                     throw authError('Session expired. Please log in again.');
                 }
                 if (String(verify.role) !== String(expected.role)) {
-                    throw authError('Please sign in with the same account and role.');
+                    throw authError(tr('Please sign in with the same account and role.'));
                 }
                 return verify;
             });
@@ -268,7 +277,7 @@
             }
 
             if (error && error.ptOffline) {
-                notice(OFFLINE_MESSAGE);
+                notice(tr(OFFLINE_MESSAGE));
                 return;
             }
 
@@ -278,7 +287,7 @@
                 return;
             }
 
-            notice((error && error.message) || 'Unable to verify your session. Nothing was saved.');
+            notice(tr((error && error.message) || 'Unable to verify your session. Nothing was saved.'));
         });
     }
 
@@ -287,7 +296,7 @@
 
         if (!onlineNow()) {
             form.dataset.ptGuardHandled = '';
-            notice(OFFLINE_MESSAGE);
+            notice(tr(OFFLINE_MESSAGE));
             return;
         }
 
@@ -297,10 +306,10 @@
         }).catch(function (error) {
             form.dataset.ptGuardHandled = '';
             if (error && error.ptOffline) {
-                notice(OFFLINE_MESSAGE);
+                notice(tr(OFFLINE_MESSAGE));
                 return;
             }
-            notice((error && error.message) || 'Unable to connect. Please try again.');
+            notice(tr((error && error.message) || 'Unable to connect. Please try again.'));
         });
     }
 
@@ -351,7 +360,7 @@
         if (!onlineNow()) {
             event.preventDefault();
             event.stopImmediatePropagation();
-            notice(OFFLINE_MESSAGE);
+            notice(tr(OFFLINE_MESSAGE));
             return;
         }
 

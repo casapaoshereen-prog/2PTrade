@@ -34,6 +34,7 @@
         } catch (e) {}
     }
 </script>
+<script src="<?= e(app_url('js/language.js')) ?>" defer></script>
 <script src="<?= e(app_url('js/pwa-register.js')) ?>" defer></script>
 <script src="<?= e(app_url('js/connectivity.js')) ?>" defer></script>
 <script src="<?= e(app_url('js/offline-state.js')) ?>" defer></script>

@@ -441,9 +441,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
             2P Trade
         </span>
 
-        <span class="text-sm font-medium text-white">
-            Customer Panel
-        </span>
+        <div id="ptLanguageSlot" data-pt-language-slot aria-live="polite"></div>
 
     </header>
 
@@ -893,6 +891,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
 </main>
 
 <script>
+    function tr(text) {
+        return window.PTLanguage && typeof window.PTLanguage.t === "function"
+            ? window.PTLanguage.t(text)
+            : text;
+    }
+
     const sidebar = document.getElementById("sidebar");
     const overlay = document.getElementById("sidebarOverlay");
     const menuButton = document.getElementById("menuButton");
@@ -966,9 +970,9 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
 
     paymentProofInput.addEventListener("change", function () {
         const file = paymentProofInput.files && paymentProofInput.files[0];
-        paymentProofHint.textContent = file
+        paymentProofHint.textContent = tr(file
             ? file.name + " · JPG, PNG, or WEBP only. Maximum file size: 5 MB."
-            : "JPG, PNG, or WEBP only. Maximum file size: 5 MB.";
+            : "JPG, PNG, or WEBP only. Maximum file size: 5 MB.");
     });
 
     const copyGcashNumber = document.getElementById("copyGcashNumber");
@@ -994,12 +998,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
                     temp.remove();
                 }
 
-                copyGcashNumber.textContent = "Copied";
+                copyGcashNumber.textContent = tr("Copied");
                 setTimeout(function () {
-                    copyGcashNumber.textContent = "Copy";
+                    copyGcashNumber.textContent = tr("Copy");
                 }, 1500);
             } catch (error) {
-                copyGcashNumber.textContent = "Try again";
+                copyGcashNumber.textContent = tr("Try again");
             }
         });
     }
@@ -1068,7 +1072,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
 
                 var name = document.createElement("h3");
                 name.className = "break-all font-semibold text-gray-900";
-                name.textContent = String(item.name || "Product");
+                name.textContent = String(item.name || tr("Product"));
 
                 left.appendChild(name);
                 left.appendChild(textNode(
@@ -1077,12 +1081,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
                 ));
                 left.appendChild(textNode(
                     "mt-1 text-sm text-gray-600",
-                    "Quantity: " + quantity + " " + unit
+                    tr("Quantity: " + quantity + " " + unit)
                 ));
 
                 var right = document.createElement("div");
                 right.className = "sm:text-right";
-                right.appendChild(textNode("text-xs text-gray-500", "Subtotal"));
+                right.appendChild(textNode("text-xs text-gray-500", tr("Subtotal")));
                 right.appendChild(textNode("mt-1 font-bold text-gray-900", money(subtotal)));
 
                 row.appendChild(left);
@@ -1106,7 +1110,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && $message === "") {
             window.PT_CHECKOUT_CART = items.map(function (item) {
                 return {
                     id: parseInt(item.product_id, 10),
-                    name: String(item.name || "Product"),
+                    name: String(item.name || tr("Product")),
                     price: parseFloat(item.price) || 0,
                     unit: String(item.unit || ""),
                     quantity: parseFloat(item.quantity) || 0

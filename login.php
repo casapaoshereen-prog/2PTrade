@@ -282,7 +282,13 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
 
         const loginForm = document.getElementById("loginForm");
         const loginButton = document.getElementById("loginButton");
-        const OFFLINE_UNAVAILABLE_MESSAGE = 'Kailangan ng internet para ma-save ang changes. Please reconnect and try again.';
+        const OFFLINE_UNAVAILABLE_MESSAGE = 'Internet is needed to save changes. Please reconnect and try again.';
+
+        function tr(text) {
+            return window.PTLanguage && typeof window.PTLanguage.t === 'function'
+                ? window.PTLanguage.t(text)
+                : text;
+        }
 
         function ptOfflineNotice(text) {
             let notice = document.getElementById("ptOfflineNotice");
@@ -307,7 +313,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
             event.preventDefault();
             submitted = true;
             loginButton.disabled = true;
-            loginButton.textContent = "Signing in...";
+            loginButton.textContent = tr("Signing in...");
 
             function appUrl(path) {
                 var base = window.PT_APP_BASE || new URL("./", document.baseURI).href;
@@ -422,7 +428,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
                                 var tokenInput = loginForm.querySelector('input[name="csrf_token"]');
                                 if (tokenInput) tokenInput.value = data.csrf_token;
                             }
-                            throw new Error(data.error || 'Unable to log in right now. Please try again.');
+                            throw new Error(tr(data.error || 'Unable to log in right now. Please try again.'));
                         }
 
                         return enrollOfflineAfterLogin(username, passwordValue, data.csrf_token)
@@ -436,7 +442,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
                 // Offline local unlock: not server authentication.
                 return waitForOfflineIdentity(2500).then(function (identityApi) {
                     if (!identityApi || typeof identityApi.unlock !== 'function') {
-                        throw new Error('Offline login is not available on this device. Connect to the internet and sign in online once.');
+                        throw new Error(tr('Offline login is not available on this device. Connect to the internet and sign in online once.'));
                     }
 
                     return identityApi.unlock(username, passwordValue).then(function (identity) {
@@ -446,7 +452,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
 
                         var unlockExpiresAt = Number(identity.expiresAt) || 0;
                         if (!(unlockExpiresAt > Date.now())) {
-                            throw new Error('Offline access expired. Reconnect and sign in online again.');
+                            throw new Error(tr('Offline access expired. Reconnect and sign in online again.'));
                         }
 
                         var homePath = identity.role === 'owner' ? 'owner/dashboard.php' : 'customer/home.php';
@@ -472,7 +478,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
                                 Number(ack.unlockExpiresAt) > Date.now();
 
                             if (!ackValid) {
-                                throw new Error('Offline access could not be confirmed. Please try again.');
+                                throw new Error(tr('Offline access could not be confirmed. Please try again.'));
                             }
 
                             if (results[1]) {
@@ -480,17 +486,17 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && !$csrfFailed) {
                                 return;
                             }
 
-                            throw new Error('No saved offline page found for this account. Connect to the internet and open your dashboard once.');
+                            throw new Error(tr('No saved offline page found for this account. Connect to the internet and open your dashboard once.'));
                         });
                     });
                 });
             }).catch(function (error) {
                 submitted = false;
                 loginButton.disabled = false;
-                loginButton.textContent = "Log In";
+                loginButton.textContent = tr("Log In");
                 ptOfflineNotice(
-                    (error && error.message) ||
-                    'Unable to log in right now. Please try again.'
+                    tr((error && error.message) ||
+                    'Unable to log in right now. Please try again.')
                 );
             });
         });

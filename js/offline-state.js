@@ -9,6 +9,12 @@
 (function () {
     'use strict';
 
+    function tr(text) {
+        return window.PTLanguage && typeof window.PTLanguage.t === 'function'
+            ? window.PTLanguage.t(text)
+            : text;
+    }
+
     var DB_NAME = '2ptrade-offline-state';
     var STORE = 'snapshots';
     var VERSION = 1;
@@ -50,7 +56,7 @@
 
         dbPromise = new Promise(function (resolve, reject) {
             if (!('indexedDB' in window)) {
-                reject(new Error('IndexedDB is not available.'));
+                reject(new Error(tr('IndexedDB is not available.')));
                 return;
             }
 
@@ -72,7 +78,7 @@
                 resolve(db);
             };
             request.onblocked = function () {
-                reject(new Error('Close other 2PTrade tabs and reload this page.'));
+                reject(new Error(tr('Close other 2PTrade tabs and reload this page.')));
             };
             request.onerror = function () { reject(request.error); };
         });
@@ -153,14 +159,14 @@
             return {
                 ok: false,
                 authRequired: true,
-                error: result.data.error || 'Session expired. Please log in again.'
+                error: result.data.error || tr('Session expired. Please log in again.')
             };
         }
 
         return {
             ok: false,
             authRequired: false,
-            error: result.data.error || 'Unable to verify your session.'
+            error: result.data.error || tr('Unable to verify your session.')
         };
     }
 
@@ -219,7 +225,7 @@
                     return {
                         ok: false,
                         authRequired: true,
-                        error: 'Session expired. Please log in again.'
+                        error: tr('Session expired. Please log in again.')
                     };
                 }
 
@@ -258,7 +264,7 @@
                     return {
                         ok: false,
                         authRequired: true,
-                        error: 'Session expired. Please log in again.'
+                        error: tr('Session expired. Please log in again.')
                     };
                 }
 

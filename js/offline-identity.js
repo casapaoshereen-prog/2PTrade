@@ -9,6 +9,12 @@
 (function () {
     'use strict';
 
+    function tr(text) {
+        return window.PTLanguage && typeof window.PTLanguage.t === 'function'
+            ? window.PTLanguage.t(text)
+            : text;
+    }
+
     var DB_NAME = '2ptrade-offline-identity';
     var STORE = 'credentials';
     var VERSION = 1;
@@ -91,7 +97,7 @@
 
     function derive(password, saltHex, iterations) {
         if (!hasCrypto()) {
-            return Promise.reject(new Error('Offline access is not supported in this browser.'));
+            return Promise.reject(new Error(tr('Offline access is not supported in this browser.')));
         }
 
         var material = window.crypto.subtle.importKey(
@@ -125,7 +131,7 @@
     }
 
     function authMessage() {
-        return 'Offline sign-in is not available. Connect to the internet and sign in online again.';
+        return tr('Offline sign-in is not available. Connect to the internet and sign in online again.');
     }
 
     function openDb() {
@@ -135,7 +141,7 @@
 
         dbPromise = new Promise(function (resolve, reject) {
             if (!('indexedDB' in window)) {
-                reject(new Error('IndexedDB is not available.'));
+                reject(new Error(tr('IndexedDB is not available.')));
                 return;
             }
 
@@ -155,7 +161,7 @@
                 resolve(db);
             };
             request.onblocked = function () {
-                reject(new Error('Close other 2PTrade tabs and reload this page.'));
+                reject(new Error(tr('Close other 2PTrade tabs and reload this page.')));
             };
             request.onerror = function () { reject(request.error); };
         });
@@ -386,7 +392,7 @@
             var secret = cleanPassword(password);
             var v = normalizeVerify(verify);
             if (!name || !secret) {
-                return Promise.reject(new Error('Enter your username and password.'));
+                return Promise.reject(new Error(tr('Enter your username and password.')));
             }
             if (
                 !v.ok ||
@@ -395,10 +401,10 @@
                 !v.accountId ||
                 !v.role
             ) {
-                return Promise.reject(new Error('Online verification is required before enrollment.'));
+                return Promise.reject(new Error(tr('Online verification is required before enrollment.')));
             }
             if (!hasCrypto()) {
-                return Promise.reject(new Error('Offline access is not supported in this browser.'));
+                return Promise.reject(new Error(tr('Offline access is not supported in this browser.')));
             }
 
             return usernameKey(name).then(function (key) {
@@ -436,10 +442,10 @@
             var name = cleanUsername(username);
             var secret = cleanPassword(password);
             if (!name || !secret) {
-                return Promise.reject(new Error('Enter your username and password.'));
+                return Promise.reject(new Error(tr('Enter your username and password.')));
             }
             if (!hasCrypto()) {
-                return Promise.reject(new Error('Offline access is not supported in this browser.'));
+                return Promise.reject(new Error(tr('Offline access is not supported in this browser.')));
             }
 
             return usernameKey(name).then(function (key) {
@@ -452,7 +458,7 @@
                         if (!record) {
                             return delay(failureDelay(1)).then(function () {
                                 throw new Error(
-                                    'No offline access found on this device for this account. Connect to the internet and sign in online once to enable offline access.'
+                                    tr('No offline access found on this device for this account. Connect to the internet and sign in online once to enable offline access.')
                                 );
                             });
                         }
@@ -461,7 +467,7 @@
                             currentIdentity = null;
                             setSessionKey('');
                             throw new Error(
-                                'Too many attempts. Connect to the internet and sign in online to restore offline access.'
+                                tr('Too many attempts. Connect to the internet and sign in online to restore offline access.')
                             );
                         }
 
@@ -469,7 +475,7 @@
                             currentIdentity = null;
                             setSessionKey('');
                             throw new Error(
-                                'Offline access expired. Reconnect and sign in online again.'
+                                tr('Offline access expired. Reconnect and sign in online again.')
                             );
                         }
 
@@ -484,7 +490,7 @@
                             }).then(function () {
                                 if (record.locked) {
                                     throw new Error(
-                                        'Too many attempts. Connect to the internet and sign in online to restore offline access.'
+                                        tr('Too many attempts. Connect to the internet and sign in online to restore offline access.')
                                     );
                                 }
                                 throw new Error(authMessage());
@@ -569,21 +575,21 @@
                     return {
                         ok: false,
                         enforced: true,
-                        message: 'Unable to verify your session. Nothing was sent.'
+                        message: tr('Unable to verify your session. Nothing was sent.')
                     };
                 }
                 if (!accountMatches(identity, v)) {
                     return {
                         ok: false,
                         enforced: true,
-                        message: 'Sign in with the account saved on this device.'
+                        message: tr('Sign in with the account saved on this device.')
                     };
                 }
                 if (v.role && identity.role && v.role !== identity.role) {
                     return {
                         ok: false,
                         enforced: true,
-                        message: 'This account role does not match the offline session.'
+                        message: tr('This account role does not match the offline session.')
                     };
                 }
                 if (
@@ -595,7 +601,7 @@
                         return {
                             ok: false,
                             enforced: true,
-                            message: 'Offline access changed. Sign in online again.'
+                            message: tr('Offline access changed. Sign in online again.')
                         };
                     });
                 }
@@ -607,7 +613,7 @@
                 return {
                     ok: false,
                     enforced: true,
-                    message: 'Unable to verify offline access. Nothing was sent.'
+                    message: tr('Unable to verify offline access. Nothing was sent.')
                 };
             });
         },
@@ -690,17 +696,17 @@
             'font:13px/1.45 Arial,sans-serif', 'color:#143b2e'
         ].join(';'));
 
-        var heading = element('div', 'font-weight:700', 'Offline access');
+        var heading = element('div', 'font-weight:700', tr('Offline access'));
         panel.appendChild(heading);
 
-        var status = element('p', 'margin:6px 0 10px;color:#4b6b5e', 'Checking this device…');
+        var status = element('p', 'margin:6px 0 10px;color:#4b6b5e', tr('Checking this device…'));
         panel.appendChild(status);
 
         var button = element('button', [
             'padding:7px 12px', 'border:0', 'border-radius:8px',
             'background:#007c68', 'color:#fff', 'font:700 12px Arial,sans-serif',
             'cursor:pointer'
-        ].join(';'), 'Enable Offline Access');
+        ].join(';'), tr('Enable Offline Access'));
         button.type = 'button';
         button.hidden = true;
         panel.appendChild(button);
@@ -709,7 +715,7 @@
             'margin-left:8px', 'padding:7px 12px', 'border:0', 'border-radius:8px',
             'background:#fff', 'color:#b42318', 'border:1px solid #fecdca',
             'font:700 12px Arial,sans-serif', 'cursor:pointer'
-        ].join(';'), 'Remove from this device');
+        ].join(';'), tr('Remove from this device'));
         removeButton.type = 'button';
         removeButton.hidden = true;
         panel.appendChild(removeButton);
@@ -736,18 +742,18 @@
         }
 
         var username = field('pt-enroll-username', 'Username', 'text');
-        var password = field('pt-enroll-password', 'Confirm password', 'password');
+        var password = field('pt-enroll-password', tr('Confirm password'), 'password');
         var submit = element('button', [
             'padding:7px 12px', 'border:0', 'border-radius:8px',
             'background:#007c68', 'color:#fff', 'font:700 12px Arial,sans-serif',
             'cursor:pointer'
-        ].join(';'), 'Enable on this device');
+        ].join(';'), tr('Enable on this device'));
         submit.type = 'submit';
         form.appendChild(submit);
         panel.appendChild(form);
 
         if (!hasCrypto()) {
-            status.textContent = 'This browser does not support offline access.';
+            status.textContent = tr('This browser does not support offline access.');
             document.body.appendChild(panel);
             return;
         }
@@ -760,18 +766,18 @@
         function refreshState() {
             return api.enrollmentForAccount(window.PT_OFFLINE_ACCOUNT_ID).then(function (record) {
                 if (!record) {
-                    status.textContent = 'Enable offline access to use this device without internet.';
+                    status.textContent = tr('Enable offline access to use this device without internet.');
                     button.hidden = false;
                     removeButton.hidden = true;
                     form.style.display = 'none';
                     return;
                 }
                 if (record.locked) {
-                    status.textContent = 'Offline access is locked. Sign in online to restore it.';
+                    status.textContent = tr('Offline access is locked. Sign in online to restore it.');
                 } else if (record.expired) {
-                    status.textContent = 'Offline access expired. Sign in online to renew it.';
+                    status.textContent = tr('Offline access expired. Sign in online to renew it.');
                 } else {
-                    status.textContent = 'Offline access is enabled on this device.';
+                    status.textContent = tr('Offline access is enabled on this device.');
                 }
                 button.hidden = true;
                 removeButton.hidden = false;
@@ -787,12 +793,12 @@
 
         removeButton.addEventListener('click', function () {
             if (!window.confirm(
-                'Remove remembered offline access from this device? Pending actions stay here.'
+                tr('Remove remembered offline access from this device? Pending actions stay here.')
             )) return;
 
             removeButton.disabled = true;
             api.removeForAccount(window.PT_OFFLINE_ACCOUNT_ID).then(function () {
-                status.textContent = 'Offline access was removed. Pending actions were kept.';
+                status.textContent = tr('Offline access was removed. Pending actions were kept.');
                 removeButton.hidden = true;
                 button.hidden = false;
                 removeButton.disabled = false;
@@ -802,17 +808,17 @@
         form.addEventListener('submit', function (event) {
             event.preventDefault();
             if (!window.PTOfflineState || typeof window.PTOfflineState.verify !== 'function') {
-                status.textContent = 'Unable to verify your session. Please reload the page.';
+                status.textContent = tr('Unable to verify your session. Please reload the page.');
                 return;
             }
 
             submit.disabled = true;
-            submit.textContent = 'Verifying…';
-            status.textContent = 'Verifying your online session…';
+            submit.textContent = tr('Verifying…');
+            status.textContent = tr('Verifying your online session…');
 
             window.PTOfflineState.verify().then(function (verify) {
                 if (!verify || verify.ok !== true) {
-                    throw new Error('Your online session expired. Please log in again.');
+                    throw new Error(tr('Your online session expired. Please log in again.'));
                 }
                 return fetch(endpoint(), {
                     method: 'POST',
@@ -829,7 +835,7 @@
                         if (!response.ok || !data || data.ok !== true || data.verified !== true) {
                             throw new Error(
                                 (data && data.error) ||
-                                'Unable to confirm your account. Please try again.'
+                                tr('Unable to confirm your account. Please try again.')
                             );
                         }
                         return data;
@@ -839,22 +845,22 @@
                 });
             }).then(function () {
                 password.value = '';
-                status.textContent = 'Offline access is enabled on this device.';
+                status.textContent = tr('Offline access is enabled on this device.');
                 form.style.display = 'none';
                 submit.disabled = false;
-                submit.textContent = 'Enable on this device';
+                submit.textContent = tr('Enable on this device');
             }).catch(function (error) {
                 status.textContent = error && error.message
                     ? error.message
-                    : 'Unable to enable offline access. Please try again.';
+                    : tr('Unable to enable offline access. Please try again.');
                 submit.disabled = false;
-                submit.textContent = 'Enable on this device';
+                submit.textContent = tr('Enable on this device');
             });
         });
 
         document.body.appendChild(panel);
         refreshState().catch(function () {
-            status.textContent = 'Unable to check offline access on this device.';
+            status.textContent = tr('Unable to check offline access on this device.');
         });
     }
 

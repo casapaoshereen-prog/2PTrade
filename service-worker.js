@@ -2,7 +2,7 @@
 // asset URLs from that scope. This works at a domain root (Render), in a
 // subfolder (Laragon /2ptrade1/), and behind a tunnel.
 const APP_BASE = new URL(self.registration.scope || self.location.href).pathname;
-const CACHE_NAME = '2ptrade-pwa-v40';
+const CACHE_NAME = '2ptrade-pwa-v41';
 const APP_PREFIX = '2ptrade-';
 
 // Private pages live in their own cache so normal cache-version cleanup never
@@ -12,7 +12,33 @@ const PRIVATE_CACHE = 'pt-private-pages-v1';
 const PRIVATE_PREFIX = APP_BASE + '__pt_private_pages/';
 const ACTIVE_URL = APP_BASE + '__pt_private_active.json';
 const MAX_PRIVATE_PAGES_PER_ACCOUNT = 30;
-const OFFLINE_UNAVAILABLE_MESSAGE = 'Kailangan ng internet para ma-save ang changes. Please reconnect and try again.';
+const OFFLINE_UNAVAILABLE_MESSAGE = 'Internet is needed to save changes. Please reconnect and try again.';
+const OFFLINE_UNAVAILABLE_MESSAGE_FIL = 'Kailangan ng internet para ma-save ang mga pagbabago. Pakikonekta muli at subukang muli.';
+let swLanguage = 'en';
+
+self.addEventListener('message', (event) => {
+    const data = event.data;
+    if (data && data.type === 'PT_LANGUAGE') {
+        swLanguage = data.language === 'fil' ? 'fil' : 'en';
+    }
+});
+
+function languageForRequest(request) {
+    try {
+        const cookie = request && request.headers
+            ? request.headers.get('cookie') || ''
+            : '';
+        const match = /(?:^|;\s*)pt_language=(fil|en)(?:;|$)/.exec(cookie);
+        if (match) return match[1];
+    } catch (error) {}
+    return swLanguage;
+}
+
+function offlineUnavailableMessage(request) {
+    return languageForRequest(request) === 'fil'
+        ? OFFLINE_UNAVAILABLE_MESSAGE_FIL
+        : OFFLINE_UNAVAILABLE_MESSAGE;
+}
 
 const LOGIN_URL = APP_BASE + 'login.php';
 const REGISTER_URL = APP_BASE + 'register.php';
@@ -39,6 +65,7 @@ const OFFLINE_VIEWS = {
 // separately in PRIVATE_CACHE after stripping CSRF tokens.
 const CORE_ASSETS = [
     APP_BASE + 'css/output.css',
+    APP_BASE + 'js/language.js',
     APP_BASE + 'js/pwa-register.js',
     APP_BASE + 'js/connectivity.js',
     APP_BASE + 'js/offline-state.js',
@@ -86,6 +113,7 @@ const CORE_ASSETS = [
 // Anything listed here can be served cache-first once it has been fetched.
 const STATIC_ASSETS = [
     APP_BASE + 'css/output.css',
+    APP_BASE + 'js/language.js',
     APP_BASE + 'js/pwa-register.js',
     APP_BASE + 'js/connectivity.js',
     APP_BASE + 'js/offline-state.js',
@@ -147,6 +175,7 @@ self.addEventListener('install', (event) => {
             APP_BASE + 'offline/app.html',
             APP_BASE + 'manifest.json',
             APP_BASE + 'js/offline-identity.js',
+            APP_BASE + 'js/language.js',
             APP_BASE + 'js/pwa-register.js',
             APP_BASE + 'js/connectivity.js'
         ];
@@ -657,7 +686,7 @@ async function offlineFallback(cache, request, options) {
         // A cached private page exists but authorization failed, or the server
         // returned 5xx. Fail closed instead of degrading to the shared shell.
         if (await privatePageExists(request.url)) {
-            return new Response(OFFLINE_UNAVAILABLE_MESSAGE, {
+            return new Response(offlineUnavailableMessage(request), {
                 status: 503,
                 headers: { 'Content-Type': 'text/plain; charset=utf-8' }
             });
@@ -696,7 +725,7 @@ async function offlineFallback(cache, request, options) {
 
     // All other protected pages fail closed while offline.
     if (isProtectedPage(pathname)) {
-        return new Response(OFFLINE_UNAVAILABLE_MESSAGE, {
+        return new Response(offlineUnavailableMessage(request), {
             status: 503,
             headers: { 'Content-Type': 'text/plain; charset=utf-8' }
         });

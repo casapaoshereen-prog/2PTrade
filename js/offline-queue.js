@@ -10,6 +10,12 @@
 (function () {
     'use strict';
 
+    function tr(text) {
+        return window.PTLanguage && typeof window.PTLanguage.t === 'function'
+            ? window.PTLanguage.t(text)
+            : text;
+    }
+
     var DB_NAME = '2ptrade-offline';
     var STORE = 'outbox';
     var VERSION = 2;
@@ -122,7 +128,7 @@
 
         dbPromise = new Promise(function (resolve, reject) {
             if (!('indexedDB' in window)) {
-                reject(new Error('IndexedDB is not available.'));
+                reject(new Error(tr('IndexedDB is not available.')));
                 return;
             }
 
@@ -156,7 +162,7 @@
                 resolve(db);
             };
             request.onblocked = function () {
-                reject(new Error('Close other 2PTrade tabs and reload this page.'));
+                reject(new Error(tr('Close other 2PTrade tabs and reload this page.')));
             };
             request.onerror = function () { reject(request.error); };
         });
@@ -229,15 +235,15 @@
         enqueue: function (record) {
             // Messages must never be queued for offline send/sync.
             if ((record && record.kind) === 'message') {
-                return Promise.reject(new Error('Kailangan ng internet para ma-save ang changes. Please reconnect and try again.'));
+                return Promise.reject(new Error(tr('Internet is needed to save changes. Please reconnect and try again.')));
             }
             if (mutationsBlocked()) {
-                return Promise.reject(new Error('Offline viewing is read-only. Reconnect to make changes.'));
+                return Promise.reject(new Error(tr('Offline viewing is read-only. Reconnect to make changes.')));
             }
 
             var account = accountId();
             if (!account) {
-                return Promise.reject(new Error('Sign in again before saving an offline action.'));
+                return Promise.reject(new Error(tr('Sign in again before saving an offline action.')));
             }
 
             var entry = {
@@ -435,7 +441,7 @@
                     !window.PTOfflineState ||
                     typeof window.PTOfflineState.verify !== 'function'
                 ) {
-                    return blockAll('needs_auth', 'Unable to verify your session. Nothing was sent.');
+                    return blockAll('needs_auth', tr('Unable to verify your session. Nothing was sent.'));
                 }
 
                 // A locally unlocked identity adds an account, role, expiry and
@@ -454,8 +460,8 @@
                 return window.PTOfflineState.verify().then(function (verify) {
                     if (!verify || !verify.ok) {
                         var message = verify && verify.authRequired
-                            ? 'Session expired. Sign in again to sync.'
-                            : 'Unable to verify your session. Nothing was sent.';
+                            ? tr('Session expired. Sign in again to sync.')
+                            : tr('Unable to verify your session. Nothing was sent.');
                         return blockAll('needs_auth', message);
                     }
 
@@ -464,7 +470,7 @@
                             return blockAll(
                                 'needs_auth',
                                 (gate && gate.message) ||
-                                'Offline access is not valid. Nothing was sent.'
+                                tr('Offline access is not valid. Nothing was sent.')
                             );
                         }
 
@@ -479,7 +485,7 @@
                                     markAuthBlocked(
                                         entry,
                                         'blocked_auth',
-                                        'Sign in with the account that saved this action.'
+                                        tr('Sign in with the account that saved this action.')
                                     );
                                     result.authBlocked += 1;
                                     return api.update(entry);
@@ -492,7 +498,7 @@
                                     markAuthBlocked(
                                         entry,
                                         'blocked_auth',
-                                        'This action belongs to a different account role.'
+                                        tr('This action belongs to a different account role.')
                                     );
                                     result.authBlocked += 1;
                                     return api.update(entry);
@@ -502,7 +508,7 @@
                                     markAuthBlocked(
                                         entry,
                                         'needs_auth',
-                                        'Session expired. Please log in again.'
+                                        tr('Session expired. Please log in again.')
                                     );
                                     result.authBlocked += 1;
                                     return api.update(entry);
@@ -537,7 +543,7 @@
                                             markAuthBlocked(
                                                 entry,
                                                 'needs_auth',
-                                                'Session expired. Please log in again.'
+                                                tr('Session expired. Please log in again.')
                                             );
                                             result.authBlocked += 1;
                                             return api.update(entry);
@@ -557,14 +563,14 @@
 
                                         if (response.conflict === true || response.gone === true) {
                                             entry.status = 'conflict';
-                                            entry.error = response.error || 'This action needs review.';
+                                            entry.error = response.error || tr('This action needs review.');
                                             entry.attempts = (entry.attempts || 0) + 1;
                                             entry.nextAttemptAt = 0;
                                             result.failed += 1;
                                             return api.update(entry);
                                         }
 
-                                        entry.error = response.error || 'Server rejected this action.';
+                                        entry.error = response.error || tr('Server rejected this action.');
                                         markFailed(entry);
                                         result.failed += 1;
                                         return api.update(entry);
@@ -572,7 +578,7 @@
                                     .catch(function (error) {
                                         entry.error = error && error.message
                                             ? error.message
-                                            : 'Unable to reach the server.';
+                                            : tr('Unable to reach the server.');
                                         markFailed(entry);
                                         result.failed += 1;
                                         return api.update(entry);
@@ -583,7 +589,7 @@
                         return chain;
                     });
                 }).catch(function () {
-                    return blockAll('needs_auth', 'Unable to verify your session. Nothing was sent.');
+                    return blockAll('needs_auth', tr('Unable to verify your session. Nothing was sent.'));
                 });
             }).then(function () {
                 emit('pt:sync-result', result);

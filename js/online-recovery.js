@@ -8,6 +8,12 @@
 (function () {
     'use strict';
 
+    function tr(text) {
+        return window.PTLanguage && typeof window.PTLanguage.t === 'function'
+            ? window.PTLanguage.t(text)
+            : text;
+    }
+
     var RELOAD_KEY = 'pt_online_recovery_reload';
     var RELOAD_WINDOW = 90 * 1000;
     var FLUSH_TIMEOUT = 8000;
@@ -43,7 +49,7 @@
     }
 
     function authError(message) {
-        var error = new Error(message || 'Session expired. Please log in again.');
+        var error = new Error(tr(message || 'Session expired. Please log in again.'));
         error.ptAuth = true;
         return error;
     }
@@ -202,20 +208,20 @@
                 return false;
             }
 
-            say('Back online — updating…');
+            say(tr('Back online — updating…'));
 
             if (!window.PTOnline || typeof window.PTOnline.resolve !== 'function') {
-                throw authError('Unable to verify your connection.');
+                throw authError(tr('Unable to verify your connection.'));
             }
 
             return window.PTOnline.resolve().then(function (online) {
                 if (!online) {
-                    var uncertain = new Error('Connectivity uncertain.');
+                    var uncertain = new Error(tr('Connectivity uncertain.'));
                     uncertain.ptUncertain = true;
                     throw uncertain;
                 }
                 if (!window.PTOfflineState || typeof window.PTOfflineState.verify !== 'function') {
-                    var verifyUnavailable = new Error('Unable to verify your session.');
+                    var verifyUnavailable = new Error(tr('Unable to verify your session.'));
                     verifyUnavailable.ptUncertain = true;
                     throw verifyUnavailable;
                 }
@@ -223,15 +229,15 @@
             }).then(function (verify) {
                 if (!verify || verify.ok !== true) {
                     if (verify && verify.authRequired) {
-                        throw authError('Session expired. Please log in again.');
+                        throw authError(tr('Session expired. Please log in again.'));
                     }
-                    var uncertainVerify = new Error('Unable to verify your session.');
+                    var uncertainVerify = new Error(tr('Unable to verify your session.'));
                     uncertainVerify.ptUncertain = true;
                     throw uncertainVerify;
                 }
 
                 if (!verify.accountId || !verify.role) {
-                    throw authError('Session expired. Please log in again.');
+                    throw authError(tr('Session expired. Please log in again.'));
                 }
 
                 return expectedIdentity().then(function (expected) {
@@ -247,7 +253,7 @@
                         allowed.indexOf(String(verify.accountId)) === -1 ||
                         String(verify.role) !== String(expected.role)
                     ) {
-                        throw authError('Please sign in again with the same account.');
+                        throw authError(tr('Please sign in again with the same account.'));
                     }
 
                     return flushQueue();

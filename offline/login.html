@@ -21,6 +21,23 @@
         }());
     </script>
 
+    <script>
+        (function () {
+            try {
+                var lang = 'en';
+                var saved = localStorage.getItem('pt_language');
+                if (saved === 'fil' || saved === 'en') {
+                    lang = saved;
+                } else {
+                    var match = /(?:^|;\s*)pt_language=(fil|en)(?:;|$)/.exec(document.cookie);
+                    if (match) lang = match[1];
+                }
+                document.documentElement.lang = lang;
+                document.documentElement.setAttribute('data-pt-lang', lang);
+            } catch (e) {}
+        }());
+    </script>
+
     <link rel="stylesheet" href="css/output.css">
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#008f65">
@@ -79,6 +96,7 @@
         </p>
     </main>
 
+    <script src="js/language.js" defer></script>
     <script src="js/pwa-register.js" defer></script>
     <script src="js/connectivity.js" defer></script>
     <script src="js/offline-state.js" defer></script>
@@ -93,6 +111,12 @@
             var status = document.getElementById('offlineLoginStatus');
             var showPassword = document.getElementById('offlineShowPassword');
             var password = document.getElementById('offlinePassword');
+
+            function tr(text) {
+                return window.PTLanguage && typeof window.PTLanguage.t === 'function'
+                    ? window.PTLanguage.t(text)
+                    : text;
+            }
 
             function setStatus(text, isError) {
                 status.textContent = text;
@@ -137,17 +161,17 @@
                 var username = document.getElementById('offlineUsername').value || '';
                 var passwordValue = password.value || '';
                 if (!username || !passwordValue) {
-                    setStatus('Enter your username and password.', true);
+                    setStatus(tr('Enter your username and password.'), true);
                     return;
                 }
 
                 button.disabled = true;
-                button.textContent = 'Signing in...';
-                setStatus('Verifying offline access on this device…', false);
+                button.textContent = tr('Signing in...');
+                setStatus(tr('Verifying offline access on this device…'), false);
 
                 waitForOfflineIdentity(2500).then(function (identityApi) {
                     if (!identityApi || typeof identityApi.unlock !== 'function') {
-                        throw new Error('Offline login is not available on this device. Connect to the internet and sign in online once.');
+                        throw new Error(tr('Offline login is not available on this device. Connect to the internet and sign in online once.'));
                     }
                     return identityApi.unlock(username, passwordValue);
                 }).then(function (identity) {
@@ -157,7 +181,7 @@
 
                     var unlockExpiresAt = Number(identity.expiresAt) || 0;
                     if (!(unlockExpiresAt > Date.now())) {
-                        throw new Error('Offline access expired. Reconnect and sign in online again.');
+                        throw new Error(tr('Offline access expired. Reconnect and sign in online again.'));
                     }
 
                     var homePath = identity.role === 'owner' ? 'owner/dashboard.php' : 'customer/home.php';
@@ -187,19 +211,19 @@
                         var ack = results[0];
                         var ackValid = ack && ack.ok === true && ack.accountId === identity.accountId && ack.role === identity.role && ack.authMode === 'unlock' && Number(ack.unlockExpiresAt) > Date.now();
                         if (!ackValid) {
-                            throw new Error('Offline access could not be confirmed. Please try again.');
+                            throw new Error(tr('Offline access could not be confirmed. Please try again.'));
                         }
                         if (results[1]) {
                             location.replace(appUrl(homePath));
                             return;
                         }
-                        throw new Error('No saved offline page found for this account. Connect to the internet and open your dashboard once.');
+                        throw new Error(tr('No saved offline page found for this account. Connect to the internet and open your dashboard once.'));
                     });
                 }).catch(function (error) {
                     button.disabled = false;
-                    button.textContent = 'Log In Offline';
+                    button.textContent = tr('Log In Offline');
                     password.value = '';
-                    setStatus((error && error.message) || 'Unable to sign in offline. Please try again.', true);
+                    setStatus((error && error.message) || tr('Unable to sign in offline. Please try again.'), true);
                 });
             });
         }());

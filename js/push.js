@@ -7,6 +7,12 @@
 (function () {
     'use strict';
 
+    function tr(text) {
+        return window.PTLanguage && typeof window.PTLanguage.t === 'function'
+            ? window.PTLanguage.t(text)
+            : text;
+    }
+
     function endpoint() {
         return new URL(
             window.PT_PUSH_URL || 'api/push-subscribe.php',
@@ -54,7 +60,7 @@
                     return response.json();
                 }).then(function (result) {
                     if (!result.ok) {
-                        throw new Error(result.error || 'Unable to save subscription.');
+                        throw new Error(tr(result.error || 'Unable to save subscription.'));
                     }
                 });
             });
@@ -94,7 +100,7 @@
                 .then(function (response) { return response.json(); })
                 .then(function (info) {
                     if (!info.ok || !info.publicKey) {
-                        throw new Error('Unable to load push configuration.');
+                        throw new Error(tr('Unable to load push configuration.'));
                     }
                     return saveSubscription(info, verify.csrfToken);
                 });

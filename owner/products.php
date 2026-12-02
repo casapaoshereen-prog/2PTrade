@@ -274,9 +274,7 @@ $showAddForm = is_string($addParam) && $addParam === "1";
         2P Trade
     </span>
 
-    <span class="text-sm font-medium text-white">
-        Owner Panel
-    </span>
+    <div id="ptLanguageSlot" data-pt-language-slot aria-live="polite"></div>
 </header>
 
     <!-- Overlay -->
@@ -806,12 +804,18 @@ deleteButton.addEventListener("click", function() {
     const productId = selectedRow.dataset.productId;
     const productName = selectedRow.dataset.productName || ("Product #" + productId);
 
+    var tr = function (text) {
+        return window.PTLanguage && typeof window.PTLanguage.t === "function"
+            ? window.PTLanguage.t(text)
+            : text;
+    };
+
     window.PTModal.confirm({
-        title: "Delete product?",
-        message: "Delete “" + productName + "” (Product #" + productId +
-                 ")? This action cannot be undone.",
-        confirmLabel: "Delete",
-        cancelLabel: "Cancel",
+        title: tr("Delete product?"),
+        message: tr("Delete “" + productName + "” (Product #" + productId +
+                 ")? This action cannot be undone."),
+        confirmLabel: tr("Delete"),
+        cancelLabel: tr("Cancel"),
         danger: true,
         onConfirm: function() {
             deleteIdInput.value = productId;

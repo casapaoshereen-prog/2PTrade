@@ -176,9 +176,7 @@ if (isset($_GET["sent"]) && $_GET["sent"] === "1") {
     <span class="absolute left-1/2 -translate-x-1/2 text-xl font-bold sm:text-2xl">
         2P Trade
     </span>
-    <span class="text-sm font-medium text-white">
-        Owner Panel
-    </span>
+    <div id="ptLanguageSlot" data-pt-language-slot aria-live="polite"></div>
 </header>
 
     <!-- Overlay -->

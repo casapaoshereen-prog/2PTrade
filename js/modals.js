@@ -22,6 +22,12 @@
 
     var active = null;
 
+    function tr(text) {
+        return window.PTLanguage && typeof window.PTLanguage.t === 'function'
+            ? window.PTLanguage.t(text)
+            : text;
+    }
+
     function make(tag, className, text) {
         var node = document.createElement(tag);
         if (className) {
@@ -51,17 +57,17 @@
         var icon = make('div', 'ptm-icon ptm-icon--' + kind, symbol);
         icon.setAttribute('aria-hidden', 'true');
 
-        var title = make('h2', 'ptm-title', options.title || 'Notification');
+        var title = make('h2', 'ptm-title', options.title ? tr(options.title) : tr('Notification'));
         title.id = id + '-title';
 
-        var message = make('p', 'ptm-message', options.message || '');
+        var message = make('p', 'ptm-message', options.message ? tr(options.message) : '');
         message.id = id + '-msg';
 
         var actions = make('div', 'ptm-actions');
         var cancel = null;
 
         if (kind === 'confirm') {
-            cancel = make('button', 'ptm-btn ptm-btn--ghost', options.cancelLabel || 'Cancel');
+            cancel = make('button', 'ptm-btn ptm-btn--ghost', options.cancelLabel ? tr(options.cancelLabel) : tr('Cancel'));
             cancel.type = 'button';
             actions.appendChild(cancel);
         }
@@ -69,7 +75,7 @@
         var ok = make(
             'button',
             'ptm-btn ' + (options.danger ? 'ptm-btn--danger' : 'ptm-btn--primary'),
-            options.confirmLabel || 'OK'
+            options.confirmLabel ? tr(options.confirmLabel) : tr('OK')
         );
         ok.type = 'button';
         actions.appendChild(ok);
@@ -179,7 +185,7 @@
             node.style.display = 'none';
 
             window.PTModal.alert({
-                title: type === 'error' ? 'Please check' : 'Success',
+                title: tr(type === 'error' ? 'Please check' : 'Success'),
                 message: message,
                 type: type
             });
@@ -196,10 +202,10 @@
 
                 var submitter = event.submitter;
                 window.PTModal.confirm({
-                    title: form.getAttribute('data-ptm-confirm-title') || 'Are you sure?',
-                    message: form.getAttribute('data-ptm-confirm') || 'Please confirm this action.',
-                    confirmLabel: form.getAttribute('data-ptm-confirm-label') || 'Confirm',
-                    cancelLabel: 'Cancel',
+                    title: tr(form.getAttribute('data-ptm-confirm-title') || 'Are you sure?'),
+                    message: tr(form.getAttribute('data-ptm-confirm') || 'Please confirm this action.'),
+                    confirmLabel: tr(form.getAttribute('data-ptm-confirm-label') || 'Confirm'),
+                    cancelLabel: tr('Cancel'),
                     danger: true,
                     onConfirm: function () {
                         form.setAttribute('data-ptm-confirmed', '1');

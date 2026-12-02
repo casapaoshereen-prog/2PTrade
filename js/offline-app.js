@@ -13,6 +13,12 @@
     }
     window.PT_OFFLINE_APP_LOADED = true;
 
+    function tr(text) {
+        return window.PTLanguage && typeof window.PTLanguage.t === 'function'
+            ? window.PTLanguage.t(text)
+            : text;
+    }
+
     // This shell never writes to the outbox. Saved data is displayed only.
     var VIEW_ONLY = true;
     window.PT_OFFLINE_VIEW_ONLY = VIEW_ONLY;
@@ -110,7 +116,7 @@
         var unlockExpiresAt = Number(identity.expiresAt) || 0;
         if (!(unlockExpiresAt > Date.now())) {
             return Promise.reject(new Error(
-                'Offline access expired. Reconnect and sign in online again.'
+                tr('Offline access expired. Reconnect and sign in online again.')
             ));
         }
 
@@ -129,7 +135,7 @@
 
         return Promise.all([active, cached]).then(function (results) {
             if (!unlockAckValid(results[0], identity)) {
-                throw new Error('Offline access could not be confirmed. Please try again.');
+                throw new Error(tr('Offline access could not be confirmed. Please try again.'));
             }
 
             if (results[1]) {
@@ -809,7 +815,7 @@
 
         var label = document.getElementById('offlineUserLabel');
         if (label) {
-            label.textContent = (identity.role === 'owner' ? 'Owner' : 'Customer') + ' · Offline';
+            label.textContent = tr((identity.role === 'owner' ? 'Owner' : 'Customer') + ' · Offline');
         }
 
         var sidebar = document.getElementById('offlineSidebar');
@@ -850,7 +856,7 @@
         if (removeButton) {
             removeButton.addEventListener('click', function () {
                 if (!window.confirm(
-                    'Remove remembered offline access? Pending actions will stay on this device.'
+                    tr('Remove remembered offline access? Pending actions will stay on this device.')
                 )) return;
 
                 window.PTOfflineIdentity.remove().then(function () {
@@ -890,8 +896,8 @@
 
                 button.dataset.ptBusy = '1';
                 button.disabled = true;
-                button.textContent = 'Signing in…';
-                if (status) status.textContent = 'Checking saved credentials…';
+                button.textContent = tr('Signing in…');
+                if (status) status.textContent = tr('Checking saved credentials…');
 
                 window.PTOfflineIdentity.unlock(username.value, password.value).then(function (identity) {
                     window.PT_OFFLINE_ACCOUNT_ID = identity.accountId;
@@ -901,10 +907,10 @@
                 }).catch(function (error) {
                     button.dataset.ptBusy = '';
                     button.disabled = false;
-                    button.textContent = 'Log In Offline';
+                    button.textContent = tr('Log In Offline');
                     if (status) {
                         status.textContent = (error && error.message) ||
-                            'Offline sign-in is not available. Connect to the internet and sign in online again.';
+                            tr('Offline sign-in is not available. Connect to the internet and sign in online again.');
                     }
                     password.value = '';
                 });

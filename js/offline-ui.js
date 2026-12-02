@@ -10,6 +10,12 @@
 (function () {
     'use strict';
 
+    function tr(text) {
+        return window.PTLanguage && typeof window.PTLanguage.t === 'function'
+            ? window.PTLanguage.t(text)
+            : text;
+    }
+
     var path = (location.pathname || '').toLowerCase();
 
     var state = {
@@ -53,7 +59,7 @@
             'cursor:pointer'
         ].join(';'));
         pill.type = 'button';
-        pill.setAttribute('aria-label', 'Offline and pending actions status');
+        pill.setAttribute('aria-label', tr('Offline and pending actions status'));
 
         dot = element('span', [
             'width:8px', 'height:8px', 'border-radius:50%',
@@ -77,14 +83,14 @@
             'display:flex', 'align-items:center', 'justify-content:space-between',
             'gap:10px', 'margin-bottom:8px', 'font-weight:700'
         ].join(';'));
-        heading.appendChild(element('span', '', 'Pending on this device'));
+        heading.appendChild(element('span', '', tr('Pending on this device')));
 
         var close = element('button', [
             'border:0', 'background:transparent', 'color:#007c5a',
             'font-size:20px', 'line-height:1', 'cursor:pointer'
         ].join(';'), '×');
         close.type = 'button';
-        close.setAttribute('aria-label', 'Close pending list');
+        close.setAttribute('aria-label', tr('Close pending list'));
         close.addEventListener('click', function () {
             panel.style.display = 'none';
         });
@@ -93,7 +99,7 @@
 
         panel.appendChild(element('p', [
             'margin:0 0 10px', 'color:#4b6b5e', 'font-size:12px'
-        ].join(';'), 'These send automatically when the connection and session are valid. Items needing sign-in stay here until you log in again.'));
+        ].join(';'), tr('These send automatically when the connection and session are valid. Items needing sign-in stay here until you log in again.')));
 
         list = element('div', '', '');
         panel.appendChild(list);
@@ -115,31 +121,31 @@
         pill.style.display = visible ? 'flex' : 'none';
 
         var color = '#008f65';
-        var text = 'Online';
+        var text = tr('Online');
 
         if (!state.checked) {
             color = '#6b7280';
-            text = 'Checking…';
+            text = tr('Checking…');
         } else if (!state.online) {
             color = '#b45309';
-            text = hasPending ? 'Offline · Pending' : 'Offline';
+            text = tr(hasPending ? 'Offline · Pending' : 'Offline');
         } else if (state.syncing) {
             color = '#2563eb';
-            text = hasPending ? 'Online · Syncing…' : 'Online · Syncing…';
+            text = tr('Online · Syncing…');
         } else if (state.failed > 0) {
             color = '#dc2626';
-            text = 'Online · Needs attention';
+            text = tr('Online · Needs attention');
         } else if (state.authBlocked > 0) {
             color = '#b45309';
-            text = 'Online · Sign in to sync';
+            text = tr('Online · Sign in to sync');
         } else if (hasPending) {
             color = '#008f65';
-            text = 'Online · Pending';
+            text = tr('Online · Pending');
         }
 
         dot.style.background = color;
         label.textContent = text;
-        pill.setAttribute('aria-label', 'Connection status: ' + text);
+        pill.setAttribute('aria-label', tr('Connection status: ' + text));
 
         if (!hasPending && state.online) {
             panel.style.display = 'none';
@@ -147,12 +153,12 @@
     }
 
     function kindLabel(kind) {
-        if (kind === 'order') return 'Order';
-        if (kind === 'message') return 'Message';
-        if (kind === 'product') return 'Product';
-        if (kind === 'product_update') return 'Product update';
-        if (kind === 'product_delete') return 'Product delete';
-        return 'Action';
+        if (kind === 'order') return tr('Order');
+        if (kind === 'message') return tr('Message');
+        if (kind === 'product') return tr('Product');
+        if (kind === 'product_update') return tr('Product update');
+        if (kind === 'product_delete') return tr('Product delete');
+        return tr('Action');
     }
 
     function isAuthBlocked(entry) {
@@ -166,11 +172,11 @@
     }
 
     function statusLabel(entry) {
-        if (entry.status === 'conflict') return 'Review';
-        if (entry.status === 'needs_auth') return 'Sign in to sync';
-        if (entry.status === 'blocked_auth') return 'Different account';
-        if (entry.status === 'failed') return 'Needs attention';
-        return 'Waiting';
+        if (entry.status === 'conflict') return tr('Review');
+        if (entry.status === 'needs_auth') return tr('Sign in to sync');
+        if (entry.status === 'blocked_auth') return tr('Different account');
+        if (entry.status === 'failed') return tr('Needs attention');
+        return tr('Waiting');
     }
 
     function statusColor(entry) {
@@ -198,7 +204,7 @@
             if (!entries || entries.length === 0) {
                 list.appendChild(element('p', [
                     'margin:0', 'color:#4b6b5e'
-                ].join(';'), 'Nothing is waiting.'));
+                ].join(';'), tr('Nothing is waiting.')));
                 state.count = 0;
                 state.failed = 0;
                 state.authBlocked = 0;
@@ -247,7 +253,7 @@
                     var productId = payload.product_id || payload.id || '';
                     detail = productName
                         ? productName
-                        : (productId ? 'Product #' + productId : '');
+                        : (productId ? tr('Product #') + productId : '');
                 }
 
                 if (entry.createdAt) {
@@ -270,7 +276,7 @@
                         'margin-top:6px', 'padding:4px 9px', 'border:1px solid #008f65',
                         'border-radius:6px', 'background:#fff', 'color:#007c5a',
                         'font:700 12px/1.2 Arial,sans-serif', 'cursor:pointer'
-                    ].join(';'), 'Retry');
+                    ].join(';'), tr('Retry'));
                     btn.type = 'button';
                     btn.addEventListener('click', function () { retry(entry.id); });
                     card.appendChild(btn);
@@ -282,7 +288,7 @@
                         'border:1px solid #dc2626',
                         'border-radius:6px', 'background:#fff', 'color:#b91c1c',
                         'font:700 12px/1.2 Arial,sans-serif', 'cursor:pointer'
-                    ].join(';'), 'Remove');
+                    ].join(';'), tr('Remove'));
                     removeBtn.type = 'button';
                     removeBtn.addEventListener('click', function () {
                         window.PTOfflineQueue.remove(entry.id).then(refreshList).catch(function () {});
@@ -326,7 +332,7 @@
             'bg-amber-50', 'px-4', 'py-3', 'text-sm', 'text-amber-900'
         ].join(' '));
         note.id = 'pt-cached-note';
-        note.textContent = 'Showing cached products. Prices and stock may be out of date; the server will recheck them when you order.';
+        note.textContent = tr('Showing cached products. Prices and stock may be out of date; the server will recheck them when you order.');
         main.insertBefore(note, main.firstChild);
     }
 

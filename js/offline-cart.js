@@ -9,6 +9,12 @@
 (function () {
     'use strict';
 
+    function tr(text) {
+        return window.PTLanguage && typeof window.PTLanguage.t === 'function'
+            ? window.PTLanguage.t(text)
+            : text;
+    }
+
     var KEY_PREFIX = 'pt_offline_cart_';
 
     function accountId() {
@@ -61,11 +67,11 @@
     function write(items) {
         var storageKey = key();
         if (!storageKey) {
-            return Promise.reject(new Error('Sign in again before saving a local cart.'));
+            return Promise.reject(new Error(tr('Sign in again before saving a local cart.')));
         }
         if (mutationsBlocked()) {
             offlineNotice();
-            return Promise.reject(new Error('Offline viewing is read-only. Reconnect to make changes.'));
+            return Promise.reject(new Error(tr('Offline viewing is read-only. Reconnect to make changes.')));
         }
 
         try {
@@ -85,7 +91,7 @@
 
         return {
             product_id: productId,
-            name: String((item && item.name) || 'Product'),
+            name: String((item && item.name) || tr('Product')),
             price: String((item && item.price) || '0'),
             unit: String((item && item.unit) || ''),
             quantity: quantity,
@@ -101,7 +107,7 @@
         set: function (item) {
             var next = clean(item);
             if (!next) {
-                return Promise.reject(new Error('Invalid offline cart item.'));
+                return Promise.reject(new Error(tr('Invalid offline cart item.')));
             }
 
             var items = read().filter(function (existing) {

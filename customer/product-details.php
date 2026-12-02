@@ -132,16 +132,6 @@ if ($unit === "piece" || $unit === "pieces") {
     $stockUnit = $product["unit"];
 }
 
-// Use an uploaded product image when available, otherwise fall back to a
-// category image so the details page never shows a broken image.
-$storedImage = basename(trim((string) ($product["image"] ?? "")));
-if ($storedImage !== "" && is_file(__DIR__ . "/../uploads/" . $storedImage)) {
-    $productImage = "../uploads/" . rawurlencode($storedImage);
-} else {
-    $productImage = $product["category"] === "Pork"
-        ? "../uploads/pig.jpg"
-        : "../uploads/chicken.jpg";
-}
 ?>
 
 <!DOCTYPE html>
@@ -179,9 +169,7 @@ if ($storedImage !== "" && is_file(__DIR__ . "/../uploads/" . $storedImage)) {
             2P Trade
         </span>
 
-        <span class="text-sm font-medium text-white">
-            Customer Panel
-        </span>
+        <div id="ptLanguageSlot" data-pt-language-slot aria-live="polite"></div>
 
     </header>
 

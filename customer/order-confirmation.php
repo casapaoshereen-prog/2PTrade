@@ -106,9 +106,7 @@ $paymentStatusColor =
             2P Trade
         </span>
 
-        <span class="text-sm font-medium text-white">
-            Customer Panel
-        </span>
+        <div id="ptLanguageSlot" data-pt-language-slot aria-live="polite"></div>
 
     </header>
 
@@ -345,8 +343,7 @@ $paymentStatusColor =
                                 </span>
                                 <?php if ($paymentStatus === "Pending"): ?>
                                     <p class="mt-3 text-sm leading-relaxed text-yellow-800">
-                                        Your GCash payment proof is awaiting verification
-                                        by the 2PTrade owner.
+                                        Your GCash payment proof is awaiting verification by the 2PTrade owner.
                                     </p>
                                 <?php elseif ($paymentStatus === "Paid"): ?>
                                     <p class="mt-3 text-sm leading-relaxed text-green-800">

@@ -274,9 +274,7 @@ function h($value) {
         2P Trade
     </span>
 
-    <span class="text-sm font-medium text-white">
-        Owner Panel
-    </span>
+    <div id="ptLanguageSlot" data-pt-language-slot aria-live="polite"></div>
 </header>
 
     <!-- Overlay -->
